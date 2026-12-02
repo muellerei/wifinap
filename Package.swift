@@ -25,6 +25,8 @@ let package = Package(
                 ])
             ]
         ),
+        // Acceptance and debugging aid; not installed.
+        .executableTarget(name: "wifinap-probe", dependencies: ["WifinapCore", "WifinapSystem"]),
         .testTarget(name: "WifinapCoreTests", dependencies: ["WifinapCore"]),
         .testTarget(name: "WifinapSystemTests", dependencies: ["WifinapSystem", "WifinapCore"]),
     ],
