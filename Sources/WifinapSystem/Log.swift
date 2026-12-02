@@ -1,8 +1,7 @@
 import Foundation
 import os
+import WifinapCore
 
-/// Subsystem for `os.Logger`; equals the bundle identifier in the embedded Info.plist.
-public let logSubsystem = "net.muellerei.wifinap"
 
 /// Where the service writes its protocol lines. Tests record them.
 protocol RunLogger: Sendable {
@@ -26,7 +25,7 @@ enum Log {
 
 /// `os.Logger` with public content: values, times and error codes only, never device UIDs.
 struct SystemRunLogger: RunLogger {
-    private let logger = Logger(subsystem: logSubsystem, category: "run")
+    private let logger = Logger(subsystem: bundleIdentifier, category: "run")
 
     func notice(_ text: String) {
         let line = Log.truncated(text)

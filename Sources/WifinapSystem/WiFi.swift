@@ -1,4 +1,5 @@
 import CoreWLAN
+import Foundation
 import WifinapCore
 
 /// Wi-Fi through the radio itself (CoreWLAN), never through a network service.
@@ -19,9 +20,21 @@ public enum WiFi {
         return interface.powerOn() ? .on : .off
     }
 
-    /// Switches the radio and reads it back. A failing `setPower` (for example a managed Mac
-    /// that requires administrator rights) is reported with its error code, never a crash.
-    public static func set(_ on: Bool) -> SwitchResult {
+    /// Switches on or off with the same retry rule as the service: switching on that does not
+    /// show "on" gets one more try after `retryDelay`. The service runs the attempts itself, each
+    /// under its own time limit; this form is for the probe.
+    public static func set(_ on: Bool, retryDelay: TimeInterval = 2) -> SwitchResult {
+        var result = setOnce(on)
+        guard on, !result.succeeded, result.reading != .missing else { return result }
+        Thread.sleep(forTimeInterval: retryDelay)
+        result = setOnce(on)
+        result.attempts = 2
+        return result
+    }
+
+    /// One attempt: switches the radio and reads it back. A failing `setPower` (for example a
+    /// managed Mac that requires administrator rights) is reported with its error code, never a crash.
+    public static func setOnce(_ on: Bool) -> SwitchResult {
         guard let interface = interface() else {
             return SwitchResult(reading: .missing, succeeded: false, error: "no Wi-Fi module", attempts: 0)
         }

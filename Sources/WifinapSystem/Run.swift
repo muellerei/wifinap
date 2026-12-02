@@ -10,7 +10,7 @@ public enum Run {
         let directory = Paths.supportDirectory()
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let lock = try RunLock.acquire(path: directory.appendingPathComponent("run.lock").path) {
+            let lock = try RunLock.acquire(path: Paths.lockFile(in: directory).path) {
                 print("waiting for running instance")
             }
             // Held until the process ends.

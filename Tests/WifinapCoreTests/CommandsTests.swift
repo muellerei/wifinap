@@ -3,6 +3,10 @@ import Testing
 @testable import WifinapCore
 
 @Suite struct CommandsTests {
+    @Test func logPredicateSelectsTheBundleSubsystem() {
+        #expect(Commands.logPredicate == "subsystem == \"\(bundleIdentifier)\"")
+    }
+
     @Test func noArgumentsShowsAll() {
         #expect(Commands.parseConfig([]) == .success(.showAll))
     }

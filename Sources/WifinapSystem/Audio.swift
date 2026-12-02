@@ -117,8 +117,14 @@ public struct CoreAudioOutputs: Sendable {
         var failed = 0
         for id in Self.deviceIDs() {
             guard let info = Self.info(id), info.physical else { continue }
-            let ok = info.hasMute ? Self.set(id, kAudioDevicePropertyMute, UInt32(1))
-                : info.hasVolume ? Self.set(id, Self.virtualMainVolume, Float32(0)) : false
+            let ok: Bool
+            if info.hasMute {
+                ok = Self.set(id, kAudioDevicePropertyMute, UInt32(1))
+            } else if info.hasVolume {
+                ok = Self.set(id, Self.virtualMainVolume, Float32(0))
+            } else {
+                ok = false
+            }
             if ok { muted += 1 } else { failed += 1 }
         }
         return (muted, failed)
@@ -142,7 +148,7 @@ public struct CoreAudioOutputs: Sendable {
 /// Reports physical output devices that appear in the CoreAudio device list. The handler
 /// runs on a private queue; the caller hops to the main actor.
 public final class AudioDeviceWatcher: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "net.muellerei.wifinap.audio-watch")
+    private let queue = DispatchQueue(label: "\(bundleIdentifier).audio-watch")
     private let outputs = CoreAudioOutputs()
     private let handler: @Sendable (String) -> Void
     private var known = Set<String>()

@@ -1,4 +1,5 @@
 import Foundation
+import WifinapCore
 
 enum LaunchAgentError: Error, CustomStringConvertible {
     case launchctl(command: String, status: Int32, output: String)
@@ -13,7 +14,7 @@ enum LaunchAgentError: Error, CustomStringConvertible {
 
 /// The LaunchAgent that starts `wifinap run` at login. `launchctl` runs through `ProcessRunner`.
 struct LaunchAgent: Sendable {
-    static let label = "net.muellerei.wifinap"
+    static let label = bundleIdentifier
     /// `launchctl bootout` answers 3 ("No such process") when the service is not loaded.
     static let notLoaded: Int32 = 3
 

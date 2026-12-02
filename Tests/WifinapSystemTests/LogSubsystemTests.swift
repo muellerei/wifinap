@@ -1,12 +1,22 @@
+import Foundation
 import Testing
+import WifinapCore
 @testable import WifinapSystem
 
-@Suite struct LogSubsystemTests {
-    @Test func subsystemMatchesBundleIdentifier() {
-        #expect(logSubsystem == "net.muellerei.wifinap")
+@Suite struct BundleIdentifierTests {
+    @Test func constantMatchesTheEmbeddedInfoPlist() throws {
+        let plistURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Support/Info.plist")
+        let plist = try #require(
+            PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as? [String: Any])
+        #expect(plist["CFBundleIdentifier"] as? String == bundleIdentifier)
+    }
+
+    @Test func launchAgentLabelDerivesFromIt() {
+        #expect(LaunchAgent.label == bundleIdentifier)
     }
 }
-
 @Suite struct LogTruncationTests {
     @Test func shortTextStaysAsIs() {
         #expect(Log.truncated("wifi off: read back off") == "wifi off: read back off")

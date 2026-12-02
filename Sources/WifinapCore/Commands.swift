@@ -84,7 +84,7 @@ public enum Commands {
 
     // MARK: status
 
-    public static let logPredicate = "subsystem == \"net.muellerei.wifinap\""
+    public static let logPredicate = "subsystem == \"\(bundleIdentifier)\""
 
     /// The last `count` protocol lines of `log show` output, without its header lines.
     public static func logTail(_ output: String, count: Int = 10) -> [String] {

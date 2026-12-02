@@ -14,6 +14,8 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     var wifiDelay: TimeInterval = 0
     /// Attempts a switch-on reports (a cold start needs a second one).
     var bluetoothOnAttempts = 1
+    /// Wi-Fi switch-on calls that leave the radio off (the read-back shows `off`) before one takes.
+    var wifiOnFailures = 0
 
     init(wifi: Bool, bluetooth: Bool) {
         wifiOn = wifi
@@ -35,7 +37,18 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     func setWiFi(_ on: Bool) -> SwitchResult {
         record("wifi \(on ? "on" : "off")")
         if wifiDelay > 0 { Thread.sleep(forTimeInterval: wifiDelay) }
-        update { wifiOn = on }
+        var failing = false
+        update {
+            if on && wifiOnFailures > 0 {
+                wifiOnFailures -= 1
+                failing = true
+            } else {
+                wifiOn = on
+            }
+        }
+        if failing {
+            return SwitchResult(reading: .off, succeeded: false, error: "read back off, wanted on", attempts: 1)
+        }
         return SwitchResult(reading: on ? .on : .off, succeeded: true, error: nil, attempts: 1)
     }
 
@@ -90,9 +103,14 @@ final class RecordingLog: RunLogger, @unchecked Sendable {
     private let lock = NSLock()
     private var _lines: [String] = []
     var lines: [String] { lock.lock(); defer { lock.unlock() }; return _lines }
+    /// Called with every line after it is recorded, on the thread that logged it.
+    var onLine: (@Sendable (String) -> Void)?
     func notice(_ text: String) { add("N " + text) }
     func error(_ text: String) { add("E " + text) }
-    private func add(_ line: String) { lock.lock(); _lines.append(line); lock.unlock() }
+    private func add(_ line: String) {
+        lock.lock(); _lines.append(line); lock.unlock()
+        onLine?(line)
+    }
     func contains(_ part: String) -> Bool { lines.contains { $0.contains(part) } }
 }
 
@@ -121,6 +139,7 @@ final class Harness {
     var acknowledgements = 0
 
     init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false,
+         wifiRetryDelay: TimeInterval = 0.05,
          prepare: (URL) throws -> Void = { _ in }) throws {
         dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("wifinap-run-\(UUID().uuidString)", isDirectory: true)
@@ -135,7 +154,7 @@ final class Harness {
             uptime: { ProcessInfo.processInfo.systemUptime },
             settings: { Settings(keepMuted: keepMuted) })
         service = RunService(radios: radios, audio: audio, store: StateStore(directory: dir), environment: env, log: log,
-                             sleepDeadline: sleepDeadline)
+                             sleepDeadline: sleepDeadline, wifiRetryDelay: wifiRetryDelay)
         service.acknowledgeWillSleep = { [unowned self] in acknowledgements += 1 }
     }
 
@@ -422,5 +441,97 @@ final class Harness {
         await h.service.waitUntilIdle()
         #expect(h.radios.calls == ["wifi off", "bluetooth off", "bluetooth on"])
         #expect(try h.store.read()?.bluetooth == RadioEntry(wasOn: true))
+    }
+
+    @Test func wifiSwitchOnGetsASecondAttemptWhenTheFirstReadsOff() async throws {
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: true), bluetooth: nil, audio: [])
+        let h = try Harness(wifi: false, bluetooth: false) { try StateStore(directory: $0).write(state) }
+        h.radios.wifiOnFailures = 1
+        h.service.start()
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi on", "wifi on"])
+        #expect(h.radios.state.wifi == true)
+        #expect(h.log.contains("wifi on: read back on (2 attempts)"))
+        #expect(h.service.saved == nil)
+        #expect(try h.store.read() == nil)
+    }
+
+    @Test func wifiSwitchOnThatFailsTwiceIsLoggedAndTheRestoreStillFinishes() async throws {
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: true), bluetooth: nil, audio: [])
+        let h = try Harness(wifi: false, bluetooth: false) { try StateStore(directory: $0).write(state) }
+        h.radios.wifiOnFailures = 5
+        h.service.start()
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi on", "wifi on"])
+        #expect(h.log.lines.contains { $0.hasPrefix("E ") && $0.contains("wifi on failed") })
+        #expect(h.service.saved == nil)
+        #expect(try h.store.read() == nil)
+    }
+
+    @Test func wifiSwitchOffIsASingleAttempt() async throws {
+        let h = try Harness()
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off", "bluetooth off"])
+    }
+
+    @Test func budgetOfAWillSleepEndsWithItsConfirmation() async throws {
+        let h = try Harness()
+        h.send(.willSleep) // lid open: confirmed at once, nothing to do
+        await h.service.waitUntilIdle()
+        #expect(h.acknowledgements == 1)
+        // A dark wake gives no `hasPoweredOn`; a later close has the full 2 s, not the 0.7 s of a pending sleep.
+        h.radios.wifiDelay = 1.0
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.log.contains("wifi off: read back off"))
+        #expect(!h.log.contains("no answer"))
+    }
+
+    @Test func willSleepAfterFinishRadiosSavesAgainAndSwitchesOff() async throws {
+        // Bluetooth was unknown at close: `finishRadios` logs a notice, and the sleep arrives right then.
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: nil), audio: [])
+        let h = try Harness(wifi: false, bluetooth: false) { try StateStore(directory: $0).write(state) }
+        let lid = h.lid
+        let service = h.service
+        h.log.onLine = { line in
+            guard line.contains("bluetooth state unknown") else { return }
+            MainActor.assumeIsolated {
+                lid.closed = true
+                service.handle(.willSleep)
+            }
+        }
+        h.service.start()
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi on", "wifi off", "bluetooth off"])
+        #expect(try h.store.read()?.active == true)
+        #expect(try h.store.read()?.wifi == RadioEntry(wasOn: true))
+
+        h.log.onLine = nil
+        h.lid.closed = false
+        h.send(.hasPoweredOn)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.state.wifi == true)
+        #expect(try h.store.read() == nil)
+    }
+
+    @Test func sleepDuringTheWaitBeforeTheSecondWifiAttemptSkipsIt() async throws {
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: true), bluetooth: nil, audio: [])
+        let h = try Harness(wifi: false, bluetooth: false, wifiRetryDelay: 0.5) { try StateStore(directory: $0).write(state) }
+        h.radios.wifiOnFailures = 1
+        h.service.start()
+        try await Task.sleep(nanoseconds: 200_000_000) // first attempt done, waiting to retry
+        h.lid.closed = true
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi on", "wifi off", "bluetooth off"])
+        #expect(h.radios.state == (false, false))
+        #expect(h.log.contains("second attempt skipped"))
     }
 }

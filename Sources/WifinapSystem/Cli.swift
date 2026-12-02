@@ -1,8 +1,8 @@
 import Foundation
 import WifinapCore
 
-/// What the program does for `install`, `uninstall` and `status`, split so tests can drive each
-/// part with stand-ins for `launchctl`, `log show`, the radios and the home directory.
+// The program's work for `install`, `uninstall` and `status` is split into parts so tests can
+// drive each with stand-ins for `launchctl`, `log show`, the radios and the home directory.
 
 /// Removes what wifinap switched off and what it installed. Order: unload the service (it ends,
 /// the lock is free), take the lock here, restore through the same action queue as the service
@@ -13,7 +13,7 @@ func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?,
                       onWait: () -> Void) async throws {
     try agent.bootout()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let lock = try RunLock.acquire(path: directory.appendingPathComponent("run.lock").path, onWait: onWait)
+    let lock = try RunLock.acquire(path: Paths.lockFile(in: directory).path, onWait: onWait)
     let store = StateStore(directory: directory)
     let service = RunService(radios: radios, audio: audio, store: store, environment: environment, log: log)
     service.startUninstall()
@@ -37,7 +37,7 @@ struct StatusReader: Sendable {
 
     /// A running instance holds `run.lock`; a free lock means none runs.
     private func serviceRunning() -> Bool {
-        let path = directory.appendingPathComponent("run.lock").path
+        let path = Paths.lockFile(in: directory).path
         guard FileManager.default.fileExists(atPath: path) else { return false }
         do {
             let lock = try RunLock.tryAcquire(path: path)
@@ -79,7 +79,7 @@ public enum Cli {
     }
 
     private static var agent: LaunchAgent {
-        LaunchAgent(home: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()),
+        LaunchAgent(home: URL(fileURLWithPath: Paths.home()),
                     uid: getuid(), runner: SystemProcessRunner())
     }
 

@@ -15,7 +15,7 @@ public final class Bluetooth: Sendable {
 
     private let getFunction: GetFunction?
     private let setFunction: SetFunction?
-    private let queue = DispatchQueue(label: "net.muellerei.wifinap.bluetooth")
+    private let queue = DispatchQueue(label: "\(bundleIdentifier).bluetooth")
 
     /// A missing symbol leaves the adapter reporting `missing`; the rest keeps working.
     public init(getSymbol: String = Bluetooth.defaultGetSymbol, setSymbol: String = Bluetooth.defaultSetSymbol) {
@@ -80,7 +80,14 @@ public final class Bluetooth: Sendable {
             reading = raw.map(Bluetooth.reading) ?? .unreadable
         } while on && reading != wanted && attempts < 2
         let ok = reading == wanted
-        let error: String? = ok ? nil : (timedOut ? "timed out after \(timeout) s" : "read back \(reading), wanted \(wanted)")
+        let error: String?
+        if ok {
+            error = nil
+        } else if timedOut {
+            error = "timed out after \(timeout) s"
+        } else {
+            error = "read back \(reading), wanted \(wanted)"
+        }
         return SwitchResult(reading: reading, succeeded: ok, error: error, attempts: attempts)
     }
 }

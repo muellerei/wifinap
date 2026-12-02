@@ -80,3 +80,14 @@ import WifinapCore
         try store.delete()
     }
 }
+
+@Suite struct PathsTests {
+    @Test func lockFileSitsInTheGivenDirectory() {
+        let dir = URL(fileURLWithPath: "/tmp/x", isDirectory: true)
+        #expect(Paths.lockFile(in: dir).path == "/tmp/x/run.lock")
+    }
+
+    @Test func supportDirectoryFollowsTheGivenHome() {
+        #expect(Paths.supportDirectory(home: "/tmp/h").path == "/tmp/h/Library/Application Support/wifinap")
+    }
+}

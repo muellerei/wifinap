@@ -28,7 +28,7 @@ if args.first == "wifi" || args.first == "bluetooth" {
             print("wifi read: \(WiFi.read()) interface=\(WiFi.interfaceName() ?? "none") \(milliseconds(since: start)) ms")
         } else {
             let r = WiFi.set(args[1] == "on")
-            print("wifi \(args[1]): reading=\(r.reading) succeeded=\(r.succeeded) error=\(r.error ?? "-") \(milliseconds(since: start)) ms")
+            print("wifi \(args[1]): reading=\(r.reading) succeeded=\(r.succeeded) attempts=\(r.attempts) error=\(r.error ?? "-") \(milliseconds(since: start)) ms")
         }
     } else {
         var getSymbol = Bluetooth.defaultGetSymbol

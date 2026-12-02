@@ -12,9 +12,11 @@ guard let first = arguments.first, let command = Subcommand(argument: first) els
     exit(2)
 }
 
-if command == .run { Run.start() }
-
-if command == .config {
+// Every case ends the process, so the compiler checks that each subcommand is handled.
+switch command {
+case .run:
+    Run.start()
+case .config:
     switch Commands.parseConfig(Array(arguments.dropFirst())) {
     case .failure(let error):
         printError(error.message)
@@ -32,9 +34,6 @@ if command == .config {
         }
         exit(0)
     }
-}
-
-switch command {
 case .install, .status:
     if case .failure(let error) = Commands.parseNoArguments(command, Array(arguments.dropFirst())) {
         printError(error.message)
@@ -50,9 +49,4 @@ case .uninstall:
     case .success(let purge):
         exit(await Cli.uninstall(purge: purge))
     }
-case .run, .config:
-    break
 }
-
-printError("wifinap \(command.rawValue): not implemented yet")
-exit(1)

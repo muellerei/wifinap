@@ -19,6 +19,7 @@ final class RunService {
     private let env: RunEnvironment
     private let log: RunLogger
     private let sleepDeadline: TimeInterval
+    private let wifiRetryDelay: TimeInterval
 
     /// Confirms a pending `WillSleep` (set by the code that owns `PowerEvents`).
     var acknowledgeWillSleep: @MainActor () -> Void = {}
@@ -36,7 +37,8 @@ final class RunService {
     private var forceOffAfterAbort = false
 
     init(radios: RadioControl, audio: AudioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
-         sleepDeadline: TimeInterval = TimeBudget.sleepDeadline) {
+         sleepDeadline: TimeInterval = TimeBudget.sleepDeadline, wifiRetryDelay: TimeInterval = 2) {
+        self.wifiRetryDelay = wifiRetryDelay
         self.radios = radios
         self.audio = audio
         self.store = store
@@ -75,7 +77,6 @@ final class RunService {
             if executingRestore { abortRestore = true }
         case .hasPoweredOn:
             awake = true
-            willSleepAt = nil
         default:
             break
         }
@@ -116,6 +117,8 @@ final class RunService {
     }
 
     private func confirmWillSleep() {
+        // The short budget only holds while the confirmation is pending; a dark wake has no `HasPoweredOn`.
+        willSleepAt = nil
         acknowledgeTimer?.cancel()
         acknowledgeTimer = nil
         acknowledgeWillSleep()
@@ -138,20 +141,24 @@ final class RunService {
         let settings = env.settings()
 
         var actions: [Action]
-        if case .willSleep = work.event, forceOffAfterAbort {
-            // A restore was cut short by this sleep: switch off again, without a new `save`.
-            // The saved state is still active, so `decide` would return nothing.
-            forceOffAfterAbort = false
+        let forceOff = forceOffAfterAbort && saved?.active == true
+        if case .willSleep = work.event { forceOffAfterAbort = false }
+        if case .willSleep = work.event, forceOff {
+            // A restore was cut short by this sleep before `finishRadios`: switch off again, without
+            // a new `save`. The saved state is still active, so `decide` would return nothing.
+            // (After `finishRadios` it is inactive, and `decide` closes with a full `save`.)
             // Sound first, as when closing; no new `save`.
-            actions = lidClosed ? (audioAvailable ? [.muteAll] : []) + [.setWiFi(false), .setBluetooth(false)] : []
+            actions = []
+            if lidClosed {
+                if audioAvailable { actions.append(.muteAll) }
+                actions += [.setWiFi(false), .setBluetooth(false)]
+            }
         } else {
             let now = env.now()
             let closing = needsCurrent(work.event, lidClosed: lidClosed)
             var wantAudio = false
-            if !settings.keepMuted {
-                if case .audioDeviceAdded = work.event {} else {
-                    wantAudio = (closing && audioAvailable) || saved?.openAudio(now: now).isEmpty == false
-                }
+            if !settings.keepMuted && !work.event.isAudioDeviceAdded {
+                wantAudio = (closing && audioAvailable) || saved?.openAudio(now: now).isEmpty == false
             }
             let current = await readCurrent(radios: closing, audio: wantAudio)
             let situation = Situation(
@@ -159,7 +166,7 @@ final class RunService {
                 audioAvailable: audioAvailable, externalDisplays: env.externalDisplays(),
                 now: now, settings: settings, saved: saved, current: current)
             actions = decide(work.event, situation)
-            if !audioAvailable, actions.contains(where: { if case .save = $0 { true } else { false } }) {
+            if !audioAvailable, actions.contains(where: \.isSave) {
                 log.notice("audio skipped: not available now (dark wake)")
             }
         }
@@ -194,7 +201,7 @@ final class RunService {
     // MARK: - Actions
 
     private func execute(_ actions: [Action]) async {
-        executingRestore = actions.contains { if case .finishRadios = $0 { true } else { false } }
+        executingRestore = actions.contains(where: \.isFinishRadios)
         defer {
             executingRestore = false
             abortRestore = false
@@ -291,9 +298,24 @@ final class RunService {
     private func switchWiFi(_ on: Bool) async {
         let limit = TimeBudget.wifiLimit(switchingOn: on, sinceWillSleep: sinceWillSleep())
         let log = self.log
-        let result = await timedCall(limit: limit, late: { late in
-            log.notice("wifi \(Self.word(on)) finished late: read back \(late.reading)")
-        }) { [radios] in radios.setWiFi(on) }
+        var attempts = 0
+        var result: SwitchResult?
+        repeat {
+            if attempts > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(wifiRetryDelay * 1_000_000_000))
+                if abortRestore {
+                    // The system is going to sleep: no second switch-on, the abort path switches off.
+                    log.notice("wifi on: second attempt skipped, system is going to sleep")
+                    break
+                }
+            }
+            attempts += 1
+            result = await timedCall(limit: limit, late: { late in
+                log.notice("wifi \(Self.word(on)) finished late: read back \(late.reading)")
+            }) { [radios] in radios.setWiFi(on) }
+            // Switching on that does not show "on" gets one more try (a cold start can take a moment).
+        } while on && result?.succeeded != true && result?.reading != .missing && attempts < 2
+        result?.attempts = attempts
         report("wifi", on: on, result, limit: limit)
     }
 
@@ -345,5 +367,21 @@ final class RunService {
         case .finishRadios: "finishRadios"
         case .deleteSaved: "deleteSaved"
         }
+    }
+}
+
+private extension Event {
+    var isAudioDeviceAdded: Bool {
+        if case .audioDeviceAdded = self { true } else { false }
+    }
+}
+
+private extension Action {
+    var isSave: Bool {
+        if case .save = self { true } else { false }
+    }
+
+    var isFinishRadios: Bool {
+        if case .finishRadios = self { true } else { false }
     }
 }

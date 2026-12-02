@@ -5,6 +5,7 @@ import WifinapCore
 protocol RadioControl: Sendable {
     func readWiFi() -> RadioReading
     func readBluetooth(timeout: TimeInterval) -> RadioReading
+    /// One attempt.
     func setWiFi(_ on: Bool) -> SwitchResult
     func setBluetooth(_ on: Bool, timeout: TimeInterval) -> SwitchResult
 }
@@ -14,7 +15,8 @@ struct SystemRadios: RadioControl {
 
     func readWiFi() -> RadioReading { WiFi.read() }
     func readBluetooth(timeout: TimeInterval) -> RadioReading { bluetooth.read(timeout: timeout) }
-    func setWiFi(_ on: Bool) -> SwitchResult { WiFi.set(on) }
+    /// One attempt; the service retries a switch-on itself, with a time limit per attempt.
+    func setWiFi(_ on: Bool) -> SwitchResult { WiFi.setOnce(on) }
     func setBluetooth(_ on: Bool, timeout: TimeInterval) -> SwitchResult { bluetooth.set(on, timeout: timeout) }
 }
 
