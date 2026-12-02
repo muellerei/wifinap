@@ -1,0 +1,18 @@
+public enum Subcommand: String, CaseIterable, Sendable {
+    case run, install, uninstall, status, config
+
+    public init?(argument: String) {
+        self.init(rawValue: argument)
+    }
+}
+
+public let usageText = """
+usage: wifinap <command>
+
+commands:
+  run         run the service (started by the LaunchAgent)
+  install     write and load the LaunchAgent
+  uninstall   unload the LaunchAgent and remove its files
+  status      show service, radio and saved state
+  config      show or set options
+"""
