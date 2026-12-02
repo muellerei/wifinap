@@ -1,0 +1,39 @@
+import Foundation
+import WifinapCore
+
+/// What the service needs from the radios. Calls block; the service runs them on helper threads.
+protocol RadioControl: Sendable {
+    func readWiFi() -> RadioReading
+    func readBluetooth(timeout: TimeInterval) -> RadioReading
+    func setWiFi(_ on: Bool) -> SwitchResult
+    func setBluetooth(_ on: Bool, timeout: TimeInterval) -> SwitchResult
+}
+
+struct SystemRadios: RadioControl {
+    let bluetooth = Bluetooth()
+
+    func readWiFi() -> RadioReading { WiFi.read() }
+    func readBluetooth(timeout: TimeInterval) -> RadioReading { bluetooth.read(timeout: timeout) }
+    func setWiFi(_ on: Bool) -> SwitchResult { WiFi.set(on) }
+    func setBluetooth(_ on: Bool, timeout: TimeInterval) -> SwitchResult { bluetooth.set(on, timeout: timeout) }
+}
+
+/// Values the service reads from the system at every event.
+struct RunEnvironment: Sendable {
+    var lid: @Sendable () -> LidState?
+    var externalDisplays: @Sendable () -> Int
+    var audioAvailable: @Sendable () -> Bool
+    var now: @Sendable () -> Date
+    /// Monotonic seconds, for the time since `WillSleep`.
+    var uptime: @Sendable () -> TimeInterval
+    /// Options; read at every event. Defaults until the settings store exists.
+    var settings: @Sendable () -> Settings
+
+    static let system = RunEnvironment(
+        lid: { Lid.read() },
+        externalDisplays: { Displays.externalCount() },
+        audioAvailable: { Capabilities.audioAvailable() },
+        now: { Date() },
+        uptime: { ProcessInfo.processInfo.systemUptime },
+        settings: { Settings() })
+}

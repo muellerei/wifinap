@@ -1,0 +1,288 @@
+import Foundation
+import WifinapCore
+
+/// The service state behind `wifinap run`: takes events, asks `decide`, and carries out the
+/// actions one after another. Lives on the main actor; every blocking call (radios, files) runs
+/// on a helper thread with a time limit, so the main thread and its run loop never wait.
+@MainActor
+final class RunService {
+    private struct Work {
+        var event: Event
+        /// `awake` as it was when the event arrived.
+        var awake: Bool
+        var warmUp = false
+    }
+
+    private let radios: RadioControl
+    private let store: StateStore
+    private let env: RunEnvironment
+    private let log: RunLogger
+    private let sleepDeadline: TimeInterval
+
+    /// Confirms a pending `WillSleep` (set by the code that owns `PowerEvents`).
+    var acknowledgeWillSleep: @MainActor () -> Void = {}
+
+    /// The leading copy of the saved state; the file follows it.
+    private(set) var saved: SavedState?
+    private var awake = true
+    private var willSleepAt: TimeInterval?
+    private var pending: [Work] = []
+    private var worker: Task<Void, Never>?
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+    private var acknowledgeTimer: DispatchWorkItem?
+    private var executingRestore = false
+    private var abortRestore = false
+    private var forceOffAfterAbort = false
+
+    init(radios: RadioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
+         sleepDeadline: TimeInterval = TimeBudget.sleepDeadline) {
+        self.radios = radios
+        self.store = store
+        self.env = environment
+        self.log = log
+        self.sleepDeadline = sleepDeadline
+        do {
+            saved = try store.read()
+        } catch {
+            // Treated as no saved state; the file stays until the next lid close overwrites it.
+            log.error("saved state unusable (\(error)), treated as none")
+        }
+    }
+
+    /// Warms up Bluetooth, then decides for `.started`.
+    func start() {
+        pending.append(Work(event: .started, awake: true, warmUp: true))
+        drain()
+    }
+
+    /// Entry point for every event from `PowerEvents`.
+    func handle(_ event: Event) {
+        switch event {
+        case .canSystemSleep:
+            return // already acknowledged by `PowerEvents`; `decide` has nothing to do
+        case .willSleep:
+            awake = false
+            willSleepAt = env.uptime()
+            startAcknowledgeTimer()
+            if executingRestore { abortRestore = true }
+        case .hasPoweredOn:
+            awake = true
+            willSleepAt = nil
+        default:
+            break
+        }
+        pending.append(Work(event: event, awake: awake))
+        drain()
+    }
+
+    /// Returns when no event is waiting or running.
+    func waitUntilIdle() async {
+        guard worker != nil else { return }
+        await withCheckedContinuation { idleWaiters.append($0) }
+    }
+
+    // MARK: - Event queue
+
+    private func drain() {
+        guard worker == nil else { return }
+        worker = Task { @MainActor [self] in
+            while !pending.isEmpty {
+                await process(pending.removeFirst())
+            }
+            worker = nil
+            // The queue is empty: let the system sleep now instead of at the deadline.
+            confirmWillSleep()
+            let waiters = idleWaiters
+            idleWaiters = []
+            for waiter in waiters { waiter.resume() }
+        }
+    }
+
+    private func startAcknowledgeTimer() {
+        acknowledgeTimer?.cancel()
+        let timer = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.confirmWillSleep() }
+        }
+        acknowledgeTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + sleepDeadline, execute: timer)
+    }
+
+    private func confirmWillSleep() {
+        acknowledgeTimer?.cancel()
+        acknowledgeTimer = nil
+        acknowledgeWillSleep()
+    }
+
+    private func sinceWillSleep() -> TimeInterval? {
+        willSleepAt.map { env.uptime() - $0 }
+    }
+
+    // MARK: - One event
+
+    private func process(_ work: Work) async {
+        if work.warmUp {
+            let reading = await offload { [radios] in radios.readBluetooth(timeout: TimeBudget.adapterLimit) }
+            log.notice("bluetooth warm-up read: \(reading)")
+        }
+        let lid = env.lid()
+        let lidClosed = lid?.closed ?? false
+
+        var actions: [Action]
+        if case .willSleep = work.event, forceOffAfterAbort {
+            // A restore was cut short by this sleep: switch off again, without a new `save`.
+            // The saved state is still active, so `decide` would return nothing.
+            forceOffAfterAbort = false
+            actions = lidClosed ? [.setWiFi(false), .setBluetooth(false)] : []
+        } else {
+            let current = needsCurrent(work.event, lidClosed: lidClosed)
+                ? await readCurrent() : RadioState(wifi: .missing, bluetooth: .missing)
+            let situation = Situation(
+                lidClosed: lidClosed, causesSleep: lid?.causesSleep ?? true, awake: work.awake,
+                audioAvailable: env.audioAvailable(), externalDisplays: env.externalDisplays(),
+                now: env.now(), settings: env.settings(), saved: saved, current: current)
+            actions = decide(work.event, situation)
+        }
+        log.notice("event \(work.event): \(actions.map(Self.describe).joined(separator: ", "))")
+        await execute(actions)
+    }
+
+    private func needsCurrent(_ event: Event, lidClosed: Bool) -> Bool {
+        switch event {
+        case .lidClosed, .started: true
+        case .willSleep: lidClosed
+        default: false
+        }
+    }
+
+    private func readCurrent() async -> RadioState {
+        let since = sinceWillSleep()
+        let wifiLimit = TimeBudget.wifiLimit(switchingOn: false, sinceWillSleep: since)
+        let bluetoothLimit = TimeBudget.bluetoothLimit(switchingOn: false, sinceWillSleep: since)
+        let wifi = await timedCall(limit: wifiLimit) { [radios] in radios.readWiFi() } ?? .unreadable
+        let bluetooth = await offload { [radios] in radios.readBluetooth(timeout: bluetoothLimit) }
+        return RadioState(wifi: wifi, bluetooth: bluetooth)
+    }
+
+    // MARK: - Actions
+
+    private func execute(_ actions: [Action]) async {
+        executingRestore = actions.contains { if case .finishRadios = $0 { true } else { false } }
+        defer {
+            executingRestore = false
+            abortRestore = false
+        }
+        for action in actions {
+            if executingRestore && abortRestore {
+                log.notice("restore cut short: system is going to sleep, switching off again")
+                forceOffAfterAbort = true
+                return
+            }
+            switch action {
+            case .save(let state):
+                saved = state
+                await persist("save") { [store] in try store.write(state) }
+                log.notice("saved state: wifi=\(Self.describe(state.wifi)) bluetooth=\(Self.describe(state.bluetooth))")
+            case .setWiFi(let on):
+                await switchWiFi(on)
+            case .setBluetooth(let on):
+                await switchBluetooth(on)
+            case .finishRadios(let date):
+                guard let current = saved else { break }
+                noteUnknown("wifi", current.wifi)
+                noteUnknown("bluetooth", current.bluetooth)
+                let next = current.afterRestoringRadios(at: date)
+                saved = next
+                await persist("update") { [store] in try store.write(next) }
+            case .deleteSaved:
+                saved = nil
+                await persist("delete") { [store] in try store.delete() }
+            }
+        }
+    }
+
+    private func noteUnknown(_ module: String, _ entry: RadioEntry?) {
+        if let entry, entry.wasOn == nil {
+            log.notice("\(module) state unknown at lid close, left off")
+        }
+    }
+
+    private enum Outcome: Sendable {
+        case done
+        case failed(String)
+    }
+
+    /// File change on a helper thread. A failure is logged and the service carries on with
+    /// the state in memory.
+    private func persist(_ what: String, _ body: @escaping @Sendable () throws -> Void) async {
+        let outcome = await timedCall(limit: TimeBudget.adapterLimit) { () -> Outcome in
+            do {
+                try body()
+                return .done
+            } catch {
+                return .failed(String(describing: error))
+            }
+        }
+        switch outcome {
+        case .done: break
+        case .failed(let message): log.error("saved state \(what) failed: \(message); continuing with the state in memory")
+        case nil: log.error("saved state \(what) timed out; continuing with the state in memory")
+        }
+    }
+
+    private func switchWiFi(_ on: Bool) async {
+        let limit = TimeBudget.wifiLimit(switchingOn: on, sinceWillSleep: sinceWillSleep())
+        let log = self.log
+        let result = await timedCall(limit: limit, late: { late in
+            log.notice("wifi \(Self.word(on)) finished late: read back \(late.reading)")
+        }) { [radios] in radios.setWiFi(on) }
+        report("wifi", on: on, result, limit: limit)
+    }
+
+    private func switchBluetooth(_ on: Bool) async {
+        let limit = TimeBudget.bluetoothLimit(switchingOn: on, sinceWillSleep: sinceWillSleep())
+        if on {
+            // Restoring has no deadline: wait for the whole switch-on. The adapter limits each
+            // attempt itself and retries once (a cold start takes about 3 s).
+            let result = await offload { [radios] in radios.setBluetooth(true, timeout: limit) }
+            report("bluetooth", on: true, result, limit: limit)
+            return
+        }
+        let log = self.log
+        let result = await timedCall(limit: limit, late: { late in
+            log.notice("bluetooth off finished late: read back \(late.reading)")
+        }) { [radios] in radios.setBluetooth(false, timeout: limit) }
+        report("bluetooth", on: false, result, limit: limit)
+    }
+
+    private func report(_ module: String, on: Bool, _ result: SwitchResult?, limit: TimeInterval) {
+        guard let result else {
+            log.error("\(module) \(Self.word(on)): no answer within \(Int(limit * 1000)) ms, going on")
+            return
+        }
+        if result.succeeded {
+            let tries = result.attempts > 1 ? " (\(result.attempts) attempts)" : ""
+            log.notice("\(module) \(Self.word(on)): read back \(result.reading)\(tries)")
+        } else if result.reading == .missing {
+            log.notice("\(module) \(Self.word(on)): \(result.error ?? "module missing")")
+        } else {
+            log.error("\(module) \(Self.word(on)) failed: read back \(result.reading), \(result.error ?? "unknown")")
+        }
+    }
+
+    private nonisolated static func word(_ on: Bool) -> String { on ? "on" : "off" }
+
+    private nonisolated static func describe(_ entry: RadioEntry?) -> String {
+        guard let entry else { return "none" }
+        return entry.wasOn.map(word) ?? "unknown"
+    }
+
+    private nonisolated static func describe(_ action: Action) -> String {
+        switch action {
+        case .save: "save"
+        case .setWiFi(let on): "setWiFi(\(on))"
+        case .setBluetooth(let on): "setBluetooth(\(on))"
+        case .finishRadios: "finishRadios"
+        case .deleteSaved: "deleteSaved"
+        }
+    }
+}
