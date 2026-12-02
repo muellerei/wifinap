@@ -34,5 +34,25 @@ if command == .config {
     }
 }
 
+switch command {
+case .install, .status:
+    if case .failure(let error) = Commands.parseNoArguments(command, Array(arguments.dropFirst())) {
+        printError(error.message)
+        exit(error.exitCode)
+    }
+    if command == .status { exit(Cli.status()) }
+    exit(Cli.install(programPath: Bundle.main.executablePath ?? CommandLine.arguments[0]))
+case .uninstall:
+    switch Commands.parseUninstall(Array(arguments.dropFirst())) {
+    case .failure(let error):
+        printError(error.message)
+        exit(error.exitCode)
+    case .success(let purge):
+        exit(await Cli.uninstall(purge: purge))
+    }
+case .run, .config:
+    break
+}
+
 printError("wifinap \(command.rawValue): not implemented yet")
 exit(1)

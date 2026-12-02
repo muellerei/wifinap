@@ -57,6 +57,12 @@ final class RunService {
         drain()
     }
 
+    /// Uninstall: warms up Bluetooth, then decides for `.uninstall` on the same queue.
+    func startUninstall() {
+        pending.append(Work(event: .uninstall, awake: true, warmUp: true))
+        drain()
+    }
+
     /// Entry point for every event from `PowerEvents`.
     func handle(_ event: Event) {
         switch event {

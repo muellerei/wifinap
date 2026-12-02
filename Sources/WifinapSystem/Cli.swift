@@ -1,0 +1,123 @@
+import Foundation
+import WifinapCore
+
+/// What the program does for `install`, `uninstall` and `status`, split so tests can drive each
+/// part with stand-ins for `launchctl`, `log show`, the radios and the home directory.
+
+/// Removes what wifinap switched off and what it installed. Order: unload the service (it ends,
+/// the lock is free), take the lock here, restore through the same action queue as the service
+/// (`decide(.uninstall)`), then remove the LaunchAgent plist and the saved state.
+@MainActor
+func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?, radios: RadioControl,
+                      audio: AudioControl, environment: RunEnvironment, log: RunLogger,
+                      onWait: () -> Void) async throws {
+    try agent.bootout()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let lock = try RunLock.acquire(path: directory.appendingPathComponent("run.lock").path, onWait: onWait)
+    let store = StateStore(directory: directory)
+    let service = RunService(radios: radios, audio: audio, store: store, environment: environment, log: log)
+    service.startUninstall()
+    await service.waitUntilIdle()
+    // Also when the queue gave up on a slow call: the saved state goes either way.
+    try store.delete()
+    try agent.removePlist()
+    purge?.purge()
+    withExtendedLifetime(lock) {}
+}
+
+/// Collects the state for `status`; every call reads it anew.
+struct StatusReader: Sendable {
+    var directory: URL
+    var runner: ProcessRunner
+    var settings: @Sendable () -> Settings
+    var lid: @Sendable () -> LidReading
+    var wifi: @Sendable () -> RadioReading
+    var bluetooth: @Sendable () -> RadioReading
+    var now: @Sendable () -> Date
+
+    /// A running instance holds `run.lock`; a free lock means none runs.
+    private func serviceRunning() -> Bool {
+        let path = directory.appendingPathComponent("run.lock").path
+        guard FileManager.default.fileExists(atPath: path) else { return false }
+        do {
+            let lock = try RunLock.tryAcquire(path: path)
+            withExtendedLifetime(lock) {}
+            return lock == nil
+        } catch {
+            return false
+        }
+    }
+
+    private func saved() -> SavedStatus {
+        do {
+            guard let state = try StateStore(directory: directory).read() else { return .none }
+            let since = state.active ? state.savedAt : (state.restoredAt ?? state.savedAt)
+            return .state(active: state.active, since: since, openAudio: state.openAudio(now: now()).count)
+        } catch {
+            return .unreadable
+        }
+    }
+
+    private func log() -> LogOutcome {
+        let result = runner.run("/usr/bin/log", ["show", "--predicate", Commands.logPredicate,
+                                                 "--last", "24h", "--style", "compact"])
+        return result.status == 0 ? .lines(Commands.logTail(result.output)) : .unavailable
+    }
+
+    func text() -> String {
+        let snapshot = StatusSnapshot(serviceRunning: serviceRunning(), lid: lid(), wifi: wifi(),
+                                      bluetooth: bluetooth(), saved: saved(), settings: settings())
+        return Commands.statusText(snapshot, log: log())
+    }
+}
+
+/// Entry points for `main`, wired to the real system.
+public enum Cli {
+    private static func fail(_ text: String) -> Int32 {
+        FileHandle.standardError.write(Data((text + "\n").utf8))
+        return 1
+    }
+
+    private static var agent: LaunchAgent {
+        LaunchAgent(home: URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()),
+                    uid: getuid(), runner: SystemProcessRunner())
+    }
+
+    public static func install(programPath: String) -> Int32 {
+        do {
+            try agent.install(programPath: programPath)
+            print("installed \(agent.plistURL.path) (runs `\(programPath) run`)")
+            return 0
+        } catch {
+            return fail("wifinap install: \(error)")
+        }
+    }
+
+    @MainActor
+    public static func uninstall(purge: Bool) async -> Int32 {
+        do {
+            try await performUninstall(
+                directory: Paths.supportDirectory(), agent: agent,
+                purge: purge ? SettingsStore(defaults: .standard) : nil,
+                radios: SystemRadios(), audio: CoreAudioOutputs(), environment: .system,
+                log: SystemRunLogger(), onWait: { print("waiting for running instance") })
+            print("uninstalled; radios restored from the saved state, LaunchAgent and saved state removed"
+                  + (purge ? ", settings removed" : ""))
+            return 0
+        } catch {
+            return fail("wifinap uninstall: \(error)")
+        }
+    }
+
+    /// Prints the status; the exit code is always 0.
+    public static func status() -> Int32 {
+        let bluetooth = Bluetooth()
+        let reader = StatusReader(
+            directory: Paths.supportDirectory(), runner: SystemProcessRunner(),
+            settings: { SettingsStore(defaults: .standard).read() },
+            lid: { Lid.read().map { $0.closed ? .closed : .open } ?? .unknown },
+            wifi: { WiFi.read() }, bluetooth: { bluetooth.read() }, now: { Date() })
+        print(reader.text())
+        return 0
+    }
+}

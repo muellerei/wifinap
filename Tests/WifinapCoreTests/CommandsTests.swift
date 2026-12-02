@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import WifinapCore
 
@@ -44,6 +45,78 @@ import Testing
         settings[.keepMuted] = true
         #expect(settings == Settings(exemptClamshell: false, keepMuted: true))
         #expect(settings[.exemptClamshell] == false)
+    }
+}
+
+@Suite struct StatusTextTests {
+    let at = Date(timeIntervalSince1970: 1_796_000_000)
+
+    func snapshot(running: Bool = true, saved: SavedStatus = .none) -> StatusSnapshot {
+        StatusSnapshot(serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
+                       saved: saved, settings: Settings(exemptClamshell: true, keepMuted: false))
+    }
+
+    @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {
+        let text = Commands.statusText(snapshot(), log: .lines(["line one", "line two"]))
+        #expect(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) == [
+            "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none",
+            "exemptClamshell: true", "keepMuted: false", "", "line one", "line two",
+        ])
+    }
+
+    @Test func serviceNotRunningIsSaid() {
+        #expect(Commands.statusText(snapshot(running: false), log: .lines([])).hasPrefix("service: not running\n"))
+    }
+
+    @Test func missingModuleIsShown() {
+        var s = snapshot()
+        s.wifi = .missing
+        #expect(Commands.statusText(s, log: .lines([])).contains("wifi: missing\n"))
+    }
+
+    @Test func activeSavedStateShowsSinceAndOpenAudio() {
+        let text = Commands.statusText(snapshot(saved: .state(active: true, since: at, openAudio: 2)), log: .lines([]))
+        #expect(text.contains("saved: active since 2026-11-30T00:53:20Z, open audio entries: 2\n"))
+    }
+
+    @Test func inactiveSavedStateIsShownAsInactive() {
+        let text = Commands.statusText(snapshot(saved: .state(active: false, since: at, openAudio: 1)), log: .lines([]))
+        #expect(text.contains("saved: inactive since 2026-11-30T00:53:20Z, open audio entries: 1\n"))
+    }
+
+    @Test func damagedSavedStateIsShown() {
+        #expect(Commands.statusText(snapshot(saved: .unreadable), log: .lines([])).contains("saved: unreadable"))
+    }
+
+    @Test func unreadableProtocolGivesTheHintInsteadOfLines() {
+        let text = Commands.statusText(snapshot(), log: .unavailable)
+        #expect(text.contains("\n\nprotocol lines unavailable"))
+        #expect(text.contains("sudo /usr/bin/log show --predicate 'subsystem == \"net.muellerei.wifinap\"' --last 24h"))
+    }
+
+    @Test func emptyProtocolSaysSo() {
+        #expect(Commands.statusText(snapshot(), log: .lines([])).hasSuffix("(no protocol lines in the last 24 hours)"))
+    }
+
+    @Test func logTailKeepsTheLastTenLinesWithoutHeader() {
+        let body = (1...15).map { "entry \($0)" }.joined(separator: "\n")
+        let output = "Filtering the log data using \"subsystem == x\"\nTimestamp               Ty Process\n" + body + "\n"
+        let tail = Commands.logTail(output)
+        #expect(tail.count == 10)
+        #expect(tail.first == "entry 6" && tail.last == "entry 15")
+        #expect(Commands.logTail("Filtering the log data using x\n").isEmpty)
+    }
+
+    @Test func uninstallAcceptsNothingOrPurgeOnly() {
+        #expect(Commands.parseUninstall([]) == .success(false))
+        #expect(Commands.parseUninstall(["--purge"]) == .success(true))
+        #expect(Commands.parseUninstall(["--all"]).failureValue?.exitCode == 2)
+        #expect(Commands.parseUninstall(["--purge", "x"]).failureValue?.exitCode == 2)
+    }
+
+    @Test func installAndStatusTakeNoArguments() {
+        #expect(Commands.parseNoArguments(.install, []).failureValue == nil)
+        #expect(Commands.parseNoArguments(.status, ["x"]).failureValue?.exitCode == 2)
     }
 }
 

@@ -23,4 +23,9 @@ public struct SettingsStore: @unchecked Sendable {
     public func write(_ key: SettingKey, _ value: Bool) {
         defaults.set(value, forKey: key.rawValue)
     }
+
+    /// Removes the stored options (`uninstall --purge`).
+    public func purge() {
+        for key in SettingKey.allCases { defaults.removeObject(forKey: key.rawValue) }
+    }
 }

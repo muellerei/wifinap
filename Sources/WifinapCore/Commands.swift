@@ -1,3 +1,5 @@
+import Foundation
+
 /// The options `wifinap config` knows; the raw value is the `UserDefaults` key.
 public enum SettingKey: String, CaseIterable, Sendable {
     case exemptClamshell
@@ -64,4 +66,108 @@ public enum Commands {
     public static func lines(_ settings: Settings, keys: [SettingKey] = SettingKey.allCases) -> [String] {
         keys.map { "\($0.rawValue): \(settings[$0])" }
     }
+
+    /// `uninstall` takes nothing or `--purge`; the result says whether to purge the settings.
+    public static func parseUninstall(_ arguments: [String]) -> Result<Bool, CommandError> {
+        switch arguments {
+        case []: .success(false)
+        case ["--purge"]: .success(true)
+        default: .failure(CommandError(message: "wifinap uninstall: usage: wifinap uninstall [--purge]"))
+        }
+    }
+
+    /// `install` and `status` take no arguments.
+    public static func parseNoArguments(_ command: Subcommand, _ arguments: [String]) -> Result<Void, CommandError> {
+        arguments.isEmpty ? .success(())
+            : .failure(CommandError(message: "wifinap \(command.rawValue): takes no arguments"))
+    }
+
+    // MARK: status
+
+    public static let logPredicate = "subsystem == \"net.muellerei.wifinap\""
+
+    /// The last `count` protocol lines of `log show` output, without its header lines.
+    public static func logTail(_ output: String, count: Int = 10) -> [String] {
+        let lines = output.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            .filter { !$0.hasPrefix("Filtering the log data") && !$0.hasPrefix("Timestamp ") }
+        return Array(lines.suffix(count))
+    }
+
+    /// Text for `wifinap status`: one `key: value` line per item, an empty line, then the
+    /// protocol lines (or the hint when the log cannot be read).
+    public static func statusText(_ status: StatusSnapshot, log: LogOutcome) -> String {
+        var out = [
+            "service: \(status.serviceRunning ? "running" : "not running")",
+            "lid: \(status.lid.rawValue)",
+            "wifi: \(word(status.wifi))",
+            "bluetooth: \(word(status.bluetooth))",
+            "saved: \(describe(status.saved))",
+        ]
+        out += Commands.lines(status.settings)
+        out.append("")
+        switch log {
+        case .lines(let entries):
+            out += entries.isEmpty ? ["(no protocol lines in the last 24 hours)"] : entries
+        case .unavailable:
+            out.append("protocol lines unavailable; read them with administrator rights:")
+            out.append("  sudo /usr/bin/log show --predicate '\(logPredicate)' --last 24h")
+        }
+        return out.joined(separator: "\n")
+    }
+
+    private static func word(_ reading: RadioReading) -> String {
+        switch reading {
+        case .on: "on"
+        case .off: "off"
+        case .missing: "missing"
+        case .unreadable: "unreadable"
+        }
+    }
+
+    private static func describe(_ saved: SavedStatus) -> String {
+        switch saved {
+        case .none: return "none"
+        case .unreadable: return "unreadable (the file is damaged or from another version)"
+        case .state(let active, let since, let openAudio):
+            let time = since.formatted(.iso8601)
+            return "\(active ? "active" : "inactive") since \(time), open audio entries: \(openAudio)"
+        }
+    }
+}
+
+public enum LidReading: String, Sendable {
+    case open, closed, unknown
+}
+
+public enum SavedStatus: Sendable, Equatable {
+    case none
+    /// The file exists but cannot be used.
+    case unreadable
+    /// `since` is `savedAt` for an active state, `restoredAt` otherwise.
+    case state(active: Bool, since: Date, openAudio: Int)
+}
+
+public struct StatusSnapshot: Sendable, Equatable {
+    public var serviceRunning: Bool
+    public var lid: LidReading
+    public var wifi: RadioReading
+    public var bluetooth: RadioReading
+    public var saved: SavedStatus
+    public var settings: Settings
+
+    public init(serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
+                saved: SavedStatus, settings: Settings) {
+        self.serviceRunning = serviceRunning
+        self.lid = lid
+        self.wifi = wifi
+        self.bluetooth = bluetooth
+        self.saved = saved
+        self.settings = settings
+    }
+}
+
+public enum LogOutcome: Sendable, Equatable {
+    case lines([String])
+    /// `log show` failed (for example without administrator rights).
+    case unavailable
 }
