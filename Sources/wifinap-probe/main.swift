@@ -4,9 +4,47 @@ import WifinapSystem
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
-guard CommandLine.arguments.dropFirst().first == "events" else {
-    FileHandle.standardError.write(Data("usage: wifinap-probe events\n".utf8))
-    exit(2)
+let usage = """
+usage: wifinap-probe events
+       wifinap-probe wifi on|off|read
+       wifinap-probe bluetooth on|off|read [--get-symbol NAME]
+"""
+
+func fail(_ text: String, code: Int32) -> Never {
+    FileHandle.standardError.write(Data((text + "\n").utf8))
+    exit(code)
+}
+
+func milliseconds(since start: Date) -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+
+let args = Array(CommandLine.arguments.dropFirst())
+
+if args.first == "wifi" || args.first == "bluetooth" {
+    guard args.count >= 2, ["on", "off", "read"].contains(args[1]) else { fail(usage, code: 2) }
+    let start = Date()
+    if args[0] == "wifi" {
+        if args[1] == "read" {
+            print("wifi read: \(WiFi.read()) interface=\(WiFi.interfaceName() ?? "none") \(milliseconds(since: start)) ms")
+        } else {
+            let r = WiFi.set(args[1] == "on")
+            print("wifi \(args[1]): reading=\(r.reading) succeeded=\(r.succeeded) error=\(r.error ?? "-") \(milliseconds(since: start)) ms")
+        }
+    } else {
+        var getSymbol = Bluetooth.defaultGetSymbol
+        if let i = args.firstIndex(of: "--get-symbol"), i + 1 < args.count { getSymbol = args[i + 1] }
+        let bluetooth = Bluetooth(getSymbol: getSymbol)
+        if args[1] == "read" {
+            print("bluetooth read: \(bluetooth.read()) \(milliseconds(since: start)) ms")
+        } else {
+            let r = bluetooth.set(args[1] == "on")
+            print("bluetooth \(args[1]): reading=\(r.reading) succeeded=\(r.succeeded) attempts=\(r.attempts) error=\(r.error ?? "-") \(milliseconds(since: start)) ms")
+        }
+    }
+    exit(0)
+}
+
+guard args.first == "events" else {
+    fail(usage, code: 2)
 }
 
 let start = Date()

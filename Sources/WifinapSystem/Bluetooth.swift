@@ -1,0 +1,93 @@
+import Foundation
+import WifinapCore
+
+/// Bluetooth through the private `IOBluetoothPreference{Get,Set}ControllerPowerState`
+/// functions, loaded with `dlsym` (exported by IOBluetooth, no header). All calls run on
+/// one serial queue with a time limit: a hanging call finishes there, and a later "on"
+/// runs after it, so the end state is right.
+public final class Bluetooth: Sendable {
+    public static let defaultTimeout: TimeInterval = 2
+    public static let defaultGetSymbol = "IOBluetoothPreferenceGetControllerPowerState"
+    public static let defaultSetSymbol = "IOBluetoothPreferenceSetControllerPowerState"
+
+    private typealias GetFunction = @convention(c) () -> Int32
+    private typealias SetFunction = @convention(c) (Int32) -> Void
+
+    private let getFunction: GetFunction?
+    private let setFunction: SetFunction?
+    private let queue = DispatchQueue(label: "net.muellerei.wifinap.bluetooth")
+
+    /// A missing symbol leaves the adapter reporting `missing`; the rest keeps working.
+    public init(getSymbol: String = Bluetooth.defaultGetSymbol, setSymbol: String = Bluetooth.defaultSetSymbol) {
+        let handle = dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_LAZY)
+        func load<T>(_ name: String, as type: T.Type) -> T? {
+            guard let handle, let symbol = dlsym(handle, name) else { return nil }
+            return unsafeBitCast(symbol, to: type)
+        }
+        getFunction = load(getSymbol, as: GetFunction.self)
+        setFunction = load(setSymbol, as: SetFunction.self)
+    }
+
+    public var available: Bool { getFunction != nil && setFunction != nil }
+
+    /// Runs `body` on the Bluetooth queue; `nil` when it does not finish within `timeout`.
+    private func run<T: Sendable>(timeout: TimeInterval, _ body: @escaping @Sendable () -> T) -> T? {
+        let box = Box<T>()
+        let done = DispatchSemaphore(value: 0)
+        queue.async {
+            box.set(body())
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + timeout) == .success else { return nil }
+        return box.value
+    }
+
+    private static func reading(_ raw: Int32) -> RadioReading {
+        switch raw {
+        case 0: .off
+        case 1: .on
+        default: .missing // anything else: the function does not behave as known
+        }
+    }
+
+    /// `unreadable` when the call does not return within `timeout`.
+    public func read(timeout: TimeInterval = Bluetooth.defaultTimeout) -> RadioReading {
+        guard let getFunction else { return .missing }
+        guard let raw = run(timeout: timeout, { getFunction() }) else { return .unreadable }
+        return Bluetooth.reading(raw)
+    }
+
+    /// Switches and reads back. Switching on that does not show "on" gets one more try after
+    /// `retryDelay` (a cold start of Bluetooth takes about 3 s); the time limit applies per attempt.
+    public func set(_ on: Bool, timeout: TimeInterval = Bluetooth.defaultTimeout,
+                    retryDelay: TimeInterval = 2) -> SwitchResult {
+        guard let getFunction, let setFunction else {
+            return SwitchResult(reading: .missing, succeeded: false, error: "Bluetooth control function missing", attempts: 0)
+        }
+        let wanted: RadioReading = on ? .on : .off
+        let value: Int32 = on ? 1 : 0
+        var reading = RadioReading.unreadable
+        var attempts = 0
+        var timedOut = false
+        repeat {
+            if attempts > 0 { Thread.sleep(forTimeInterval: retryDelay) }
+            attempts += 1
+            let raw = run(timeout: timeout) { () -> Int32 in
+                setFunction(value)
+                return getFunction()
+            }
+            timedOut = raw == nil
+            reading = raw.map(Bluetooth.reading) ?? .unreadable
+        } while on && reading != wanted && attempts < 2
+        let ok = reading == wanted
+        let error: String? = ok ? nil : (timedOut ? "timed out after \(timeout) s" : "read back \(reading), wanted \(wanted)")
+        return SwitchResult(reading: reading, succeeded: ok, error: error, attempts: attempts)
+    }
+}
+
+private final class Box<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T?
+    func set(_ value: T) { lock.lock(); stored = value; lock.unlock() }
+    var value: T? { lock.lock(); defer { lock.unlock() }; return stored }
+}
