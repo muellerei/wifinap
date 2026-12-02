@@ -1,0 +1,45 @@
+import Foundation
+import Testing
+import WifinapCore
+@testable import WifinapSystem
+
+@Suite struct SettingsStoreTests {
+    /// A suite of its own; the real domain of the program is never touched.
+    func makeDefaults() throws -> (UserDefaults, String) {
+        let name = "wifinap-test-\(UUID().uuidString)"
+        return (try #require(UserDefaults(suiteName: name)), name)
+    }
+
+    @Test func unsetValuesReadAsDefaults() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(SettingsStore(defaults: defaults).read() == Settings())
+    }
+
+    @Test func readsBackWhatItWrites() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SettingsStore(defaults: defaults)
+        store.write(.keepMuted, true)
+        #expect(store.read() == Settings(exemptClamshell: false, keepMuted: true))
+        store.write(.exemptClamshell, true)
+        store.write(.keepMuted, false)
+        #expect(store.read() == Settings(exemptClamshell: true, keepMuted: false))
+    }
+
+    @Test func writesUnderTheKeyNamesOfTheDocumentedDomain() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        SettingsStore(defaults: defaults).write(.keepMuted, true)
+        #expect(defaults.object(forKey: "keepMuted") as? Bool == true)
+    }
+
+    @Test func aSecondReaderOnTheSameDomainSeesALaterWrite() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let reader = SettingsStore(defaults: defaults)
+        #expect(reader.read().exemptClamshell == false)
+        SettingsStore(defaults: try #require(UserDefaults(suiteName: name))).write(.exemptClamshell, true)
+        #expect(reader.read().exemptClamshell == true)
+    }
+}

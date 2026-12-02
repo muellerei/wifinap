@@ -26,7 +26,7 @@ struct RunEnvironment: Sendable {
     var now: @Sendable () -> Date
     /// Monotonic seconds, for the time since `WillSleep`.
     var uptime: @Sendable () -> TimeInterval
-    /// Options; read at every event. Defaults until the settings store exists.
+    /// Options; read at every event.
     var settings: @Sendable () -> Settings
 
     static let system = RunEnvironment(
@@ -35,5 +35,5 @@ struct RunEnvironment: Sendable {
         audioAvailable: { Capabilities.audioAvailable() },
         now: { Date() },
         uptime: { ProcessInfo.processInfo.systemUptime },
-        settings: { Settings() })
+        settings: { SettingsStore(defaults: .standard).read() })
 }
