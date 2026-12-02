@@ -23,7 +23,7 @@ public enum Run {
 
     @MainActor
     private static func runForever(directory: URL) -> Never {
-        let service = RunService(radios: SystemRadios(), store: StateStore(directory: directory),
+        let service = RunService(radios: SystemRadios(), audio: CoreAudioOutputs(), store: StateStore(directory: directory),
                                  environment: .system, log: SystemRunLogger())
         let events = PowerEvents { service.handle($0) }
         service.acknowledgeWillSleep = { events.acknowledgeWillSleep() }
@@ -33,8 +33,12 @@ public enum Run {
             FileHandle.standardError.write(Data("wifinap run: \(error)\n".utf8))
             exit(1)
         }
+        let watcher = AudioDeviceWatcher { uid in
+            DispatchQueue.main.async { MainActor.assumeIsolated { service.handle(.audioDeviceAdded(uid: uid)) } }
+        }
+        watcher.start()
         service.start()
-        withExtendedLifetime((service, events)) { RunLoop.main.run() }
+        withExtendedLifetime((service, events, watcher)) { RunLoop.main.run() }
         exit(0)
     }
 }

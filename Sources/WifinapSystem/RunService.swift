@@ -14,6 +14,7 @@ final class RunService {
     }
 
     private let radios: RadioControl
+    private let audio: AudioControl
     private let store: StateStore
     private let env: RunEnvironment
     private let log: RunLogger
@@ -34,9 +35,10 @@ final class RunService {
     private var abortRestore = false
     private var forceOffAfterAbort = false
 
-    init(radios: RadioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
+    init(radios: RadioControl, audio: AudioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
          sleepDeadline: TimeInterval = TimeBudget.sleepDeadline) {
         self.radios = radios
+        self.audio = audio
         self.store = store
         self.env = environment
         self.log = log
@@ -126,21 +128,34 @@ final class RunService {
         }
         let lid = env.lid()
         let lidClosed = lid?.closed ?? false
+        let audioAvailable = env.audioAvailable()
+        let settings = env.settings()
 
         var actions: [Action]
         if case .willSleep = work.event, forceOffAfterAbort {
             // A restore was cut short by this sleep: switch off again, without a new `save`.
             // The saved state is still active, so `decide` would return nothing.
             forceOffAfterAbort = false
-            actions = lidClosed ? [.setWiFi(false), .setBluetooth(false)] : []
+            // Sound first, as when closing; no new `save`.
+            actions = lidClosed ? (audioAvailable ? [.muteAll] : []) + [.setWiFi(false), .setBluetooth(false)] : []
         } else {
-            let current = needsCurrent(work.event, lidClosed: lidClosed)
-                ? await readCurrent() : RadioState(wifi: .missing, bluetooth: .missing)
+            let now = env.now()
+            let closing = needsCurrent(work.event, lidClosed: lidClosed)
+            var wantAudio = false
+            if !settings.keepMuted {
+                if case .audioDeviceAdded = work.event {} else {
+                    wantAudio = (closing && audioAvailable) || saved?.openAudio(now: now).isEmpty == false
+                }
+            }
+            let current = await readCurrent(radios: closing, audio: wantAudio)
             let situation = Situation(
                 lidClosed: lidClosed, causesSleep: lid?.causesSleep ?? true, awake: work.awake,
-                audioAvailable: env.audioAvailable(), externalDisplays: env.externalDisplays(),
-                now: env.now(), settings: env.settings(), saved: saved, current: current)
+                audioAvailable: audioAvailable, externalDisplays: env.externalDisplays(),
+                now: now, settings: settings, saved: saved, current: current)
             actions = decide(work.event, situation)
+            if !audioAvailable, actions.contains(where: { if case .save = $0 { true } else { false } }) {
+                log.notice("audio skipped: not available now (dark wake)")
+            }
         }
         log.notice("event \(work.event): \(actions.map(Self.describe).joined(separator: ", "))")
         await execute(actions)
@@ -154,13 +169,20 @@ final class RunService {
         }
     }
 
-    private func readCurrent() async -> RadioState {
-        let since = sinceWillSleep()
-        let wifiLimit = TimeBudget.wifiLimit(switchingOn: false, sinceWillSleep: since)
-        let bluetoothLimit = TimeBudget.bluetoothLimit(switchingOn: false, sinceWillSleep: since)
-        let wifi = await timedCall(limit: wifiLimit) { [radios] in radios.readWiFi() } ?? .unreadable
-        let bluetooth = await offload { [radios] in radios.readBluetooth(timeout: bluetoothLimit) }
-        return RadioState(wifi: wifi, bluetooth: bluetooth)
+    private func readCurrent(radios readRadios: Bool, audio readAudio: Bool) async -> RadioState {
+        var state = RadioState(wifi: .missing, bluetooth: .missing)
+        if readRadios {
+            let since = sinceWillSleep()
+            let wifiLimit = TimeBudget.wifiLimit(switchingOn: false, sinceWillSleep: since)
+            let bluetoothLimit = TimeBudget.bluetoothLimit(switchingOn: false, sinceWillSleep: since)
+            state.wifi = await timedCall(limit: wifiLimit) { [radios] in radios.readWiFi() } ?? .unreadable
+            state.bluetooth = await offload { [radios] in radios.readBluetooth(timeout: bluetoothLimit) }
+        }
+        if readAudio {
+            // A device list that does not arrive in time counts as no devices.
+            state.audio = await timedCall(limit: TimeBudget.muteLimit) { [audio] in audio.outputDevices() } ?? []
+        }
+        return state
     }
 
     // MARK: - Actions
@@ -182,6 +204,10 @@ final class RunService {
                 saved = state
                 await persist("save") { [store] in try store.write(state) }
                 log.notice("saved state: wifi=\(Self.describe(state.wifi)) bluetooth=\(Self.describe(state.bluetooth))")
+            case .muteAll:
+                await muteAll()
+            case .restoreAudio(let entries):
+                await restoreAudio(entries)
             case .setWiFi(let on):
                 await switchWiFi(on)
             case .setBluetooth(let on):
@@ -197,6 +223,33 @@ final class RunService {
                 saved = nil
                 await persist("delete") { [store] in try store.delete() }
             }
+        }
+    }
+
+    private func muteAll() async {
+        let log = self.log
+        let result = await timedCall(limit: TimeBudget.muteLimit, late: { late in
+            log.notice("audio mute finished late: muted \(late.muted), failed \(late.failed)")
+        }) { [audio] in audio.muteAll() }
+        guard let result else {
+            log.error("audio mute: no answer within \(Int(TimeBudget.muteLimit * 1000)) ms, sound may be incomplete, going on")
+            return
+        }
+        log.notice("audio muted: \(result.muted) device(s)")
+        if result.failed > 0 { log.error("audio mute failed for \(result.failed) device(s)") }
+    }
+
+    private func restoreAudio(_ entries: [AudioEntry]) async {
+        let restored = await timedCall(limit: TimeBudget.adapterLimit) { [audio] in audio.restore(entries) }
+        guard let restored else {
+            log.error("audio restore: no answer within \(Int(TimeBudget.adapterLimit * 1000)) ms, going on")
+            return
+        }
+        log.notice("audio restored: \(restored.count) of \(entries.count) device(s)")
+        if let current = saved {
+            let next = current.markingAudioRestored(uids: restored)
+            saved = next
+            await persist("update") { [store] in try store.write(next) }
         }
     }
 
@@ -279,6 +332,8 @@ final class RunService {
     private nonisolated static func describe(_ action: Action) -> String {
         switch action {
         case .save: "save"
+        case .muteAll: "muteAll"
+        case .restoreAudio(let entries): "restoreAudio(\(entries.count))"
         case .setWiFi(let on): "setWiFi(\(on))"
         case .setBluetooth(let on): "setBluetooth(\(on))"
         case .finishRadios: "finishRadios"

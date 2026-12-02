@@ -7,6 +7,8 @@ public enum Event: Sendable, Equatable {
     case willSleep
     case hasPoweredOn
     case started
+    /// A new output device appeared in the CoreAudio device list.
+    case audioDeviceAdded(uid: String)
     case uninstall
 }
 
@@ -41,8 +43,12 @@ public struct Situation: Sendable {
 
 public enum Action: Sendable, Equatable {
     case save(SavedState)
+    /// Mute all physical output devices (one time limit for all together).
+    case muteAll
     case setWiFi(Bool)
     case setBluetooth(Bool)
+    /// Put mute and volume back; the entries are `restored: true` afterwards.
+    case restoreAudio([AudioEntry])
     /// Mark the radios as restored: inactive, no radio entries, `restoredAt` set.
     case finishRadios(restoredAt: Date)
     case deleteSaved
@@ -64,10 +70,16 @@ public func decide(_ event: Event, _ s: Situation) -> [Action] {
         return !s.lidClosed ? restoring(s) : []
     case .started:
         return s.lidClosed ? closeUnlessExempt(s, causesSleep: s.causesSleep) : restoring(s)
+    case .audioDeviceAdded(let uid):
+        guard !active, let entry = openAudio(s).first(where: { $0.uid == uid }) else { return [] }
+        let remaining = openAudio(s).filter { $0.uid != entry.uid }
+        return [.restoreAudio([entry])] + (remaining.isEmpty ? [.deleteSaved] : [])
     case .uninstall:
         // Restores whatever is saved, never switches anything off; the single
         // `deleteSaved` replaces the conditional one of a normal restore.
-        return restoring(s).filter { $0 != .deleteSaved } + [.deleteSaved]
+        let restore = active ? restoring(s, allOpenAudio: true).filter { $0 != .deleteSaved }
+            : (openAudio(s).isEmpty ? [] : [.restoreAudio(openAudio(s))])
+        return restore + [.deleteSaved]
     }
 }
 
@@ -86,22 +98,35 @@ private func entry(_ reading: RadioReading) -> RadioEntry? {
     }
 }
 
-/// Both switch actions always follow, even for radios that read as off or unreadable.
-private func closing(_ s: Situation) -> [Action] {
-    let state = SavedState(active: true, savedAt: s.now, restoredAt: nil,
-                           wifi: entry(s.current.wifi), bluetooth: entry(s.current.bluetooth), audio: [])
-    return [.save(state), .setWiFi(false), .setBluetooth(false)]
+/// Audio entries that still need restoring; none with `keepMuted` (the sound stays as it is).
+private func openAudio(_ s: Situation) -> [AudioEntry] {
+    guard let saved = s.saved, !s.settings.keepMuted else { return [] }
+    return saved.openAudio(now: s.now)
 }
 
-/// Only switches on what was saved as on; never switches anything off.
-private func restoring(_ s: Situation) -> [Action] {
+/// Both switch actions always follow, even for radios that read as off or unreadable.
+/// Closing the lid always mutes (when audio is available); `keepMuted` only stops remembering.
+private func closing(_ s: Situation) -> [Action] {
+    let audio = s.audioAvailable && !s.settings.keepMuted
+        ? s.current.audio.map { AudioEntry(uid: $0.uid, muted: $0.muted, volume: $0.volume, restored: false) }
+        : []
+    let state = SavedState(active: true, savedAt: s.now, restoredAt: nil,
+                           wifi: entry(s.current.wifi), bluetooth: entry(s.current.bluetooth), audio: audio)
+    return [.save(state)] + (s.audioAvailable ? [.muteAll] : []) + [.setWiFi(false), .setBluetooth(false)]
+}
+
+/// Only switches on what was saved as on; never switches anything off. Sound goes back for
+/// devices that are present (`allOpenAudio`: all open entries, for uninstall).
+private func restoring(_ s: Situation, allOpenAudio: Bool = false) -> [Action] {
     guard let saved = s.saved, saved.active else { return [] }
     var actions: [Action] = []
     if saved.wifi?.wasOn == true { actions.append(.setWiFi(true)) }
     if saved.bluetooth?.wasOn == true { actions.append(.setBluetooth(true)) }
+    let open = openAudio(s)
+    let present = Set(s.current.audio.map(\.uid))
+    let restorable = allOpenAudio ? open : open.filter { present.contains($0.uid) }
+    if !restorable.isEmpty { actions.append(.restoreAudio(restorable)) }
     actions.append(.finishRadios(restoredAt: s.now))
-    if saved.afterRestoringRadios(at: s.now).openAudio(now: s.now).isEmpty {
-        actions.append(.deleteSaved)
-    }
+    if open.count == restorable.count { actions.append(.deleteSaved) }
     return actions
 }

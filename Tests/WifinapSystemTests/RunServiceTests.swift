@@ -48,6 +48,44 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     }
 }
 
+/// Output devices that exist only in memory; the real sound is never touched.
+final class FakeAudio: AudioControl, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _devices: [AudioDevice]
+    private var _muteCount = 0
+    private var _restored: [[String]] = []
+    var muteDelay: TimeInterval = 0
+
+    init(devices: [AudioDevice] = []) { _devices = devices }
+
+    var devices: [AudioDevice] {
+        get { lock.lock(); defer { lock.unlock() }; return _devices }
+        set { lock.lock(); _devices = newValue; lock.unlock() }
+    }
+    var muteCount: Int { lock.lock(); defer { lock.unlock() }; return _muteCount }
+    var restoredCalls: [[String]] { lock.lock(); defer { lock.unlock() }; return _restored }
+
+    func outputDevices() -> [AudioDevice] { devices }
+
+    func muteAll() -> AudioMuteReport {
+        lock.lock(); _muteCount += 1; lock.unlock()
+        if muteDelay > 0 { Thread.sleep(forTimeInterval: muteDelay) }
+        let all = devices
+        devices = all.map { AudioDevice(uid: $0.uid, muted: true, volume: $0.volume) }
+        return AudioMuteReport(muted: all.count, failed: 0)
+    }
+
+    func restore(_ entries: [AudioEntry]) -> Set<String> {
+        let present = Set(devices.map(\.uid))
+        let done = entries.filter { present.contains($0.uid) }
+        lock.lock(); _restored.append(entries.map(\.uid)); lock.unlock()
+        devices = devices.map { d in
+            done.first { $0.uid == d.uid }.map { AudioDevice(uid: d.uid, muted: $0.muted, volume: $0.volume) } ?? d
+        }
+        return Set(done.map(\.uid))
+    }
+}
+
 final class RecordingLog: RunLogger, @unchecked Sendable {
     private let lock = NSLock()
     private var _lines: [String] = []
@@ -61,6 +99,11 @@ final class RecordingLog: RunLogger, @unchecked Sendable {
 final class FakeLid: @unchecked Sendable {
     private let lock = NSLock()
     private var _closed = false
+    private var _audioAvailable = true
+    var audioAvailable: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _audioAvailable }
+        set { lock.lock(); _audioAvailable = newValue; lock.unlock() }
+    }
     var closed: Bool {
         get { lock.lock(); defer { lock.unlock() }; return _closed }
         set { lock.lock(); _closed = newValue; lock.unlock() }
@@ -71,12 +114,13 @@ final class FakeLid: @unchecked Sendable {
 final class Harness {
     let dir: URL
     let radios: FakeRadios
+    let audio = FakeAudio()
     let log = RecordingLog()
     let lid = FakeLid()
     let service: RunService
     var acknowledgements = 0
 
-    init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2,
+    init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false,
          prepare: (URL) throws -> Void = { _ in }) throws {
         dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("wifinap-run-\(UUID().uuidString)", isDirectory: true)
@@ -86,11 +130,11 @@ final class Harness {
         let lid = self.lid
         let env = RunEnvironment(
             lid: { LidState(closed: lid.closed, causesSleep: true) },
-            externalDisplays: { 0 }, audioAvailable: { true },
+            externalDisplays: { 0 }, audioAvailable: { lid.audioAvailable },
             now: { Date(timeIntervalSince1970: 1_796_000_000) },
             uptime: { ProcessInfo.processInfo.systemUptime },
-            settings: { Settings() })
-        service = RunService(radios: radios, store: StateStore(directory: dir), environment: env, log: log,
+            settings: { Settings(keepMuted: keepMuted) })
+        service = RunService(radios: radios, audio: audio, store: StateStore(directory: dir), environment: env, log: log,
                              sleepDeadline: sleepDeadline)
         service.acknowledgeWillSleep = { [unowned self] in acknowledgements += 1 }
     }
@@ -246,6 +290,7 @@ final class Harness {
         #expect(try h.store.read() == state)
         #expect(h.service.saved == state)
         #expect(h.log.contains("restore cut short"))
+        #expect(h.audio.muteCount == 1) // sound first, then the radios
     }
 
     @Test func restoreWaitsForTheWholeBluetoothSwitchOnIncludingItsSecondAttempt() async throws {
@@ -261,6 +306,93 @@ final class Harness {
         // finishRadios and deleteSaved ran only after the switch-on ended.
         #expect(h.service.saved == nil)
         #expect(try h.store.read() == nil)
+    }
+
+    private let speaker = AudioDevice(uid: "speaker", muted: false, volume: 0.25)
+    private let headphones = AudioDevice(uid: "headphones", muted: false, volume: 0.5)
+
+    @Test func closingMutesBeforeTheRadiosAndRestoreBringsTheSoundBack() async throws {
+        let h = try Harness()
+        h.audio.devices = [speaker]
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.audio.muteCount == 1)
+        let lines = h.log.lines
+        let mute = try #require(lines.firstIndex { $0.contains("audio muted: 1") })
+        let wifi = try #require(lines.firstIndex { $0.contains("wifi off: read back") })
+        #expect(mute < wifi)
+        #expect(try h.store.read()?.audio == [AudioEntry(uid: "speaker", muted: false, volume: 0.25, restored: false)])
+
+        h.lid.closed = false
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+        #expect(h.audio.restoredCalls == [["speaker"]])
+        #expect(h.audio.devices == [speaker])
+        #expect(try h.store.read() == nil)
+    }
+
+    @Test func closingWithoutAudioAvailableSkipsTheSound() async throws {
+        let h = try Harness()
+        h.audio.devices = [speaker]
+        h.lid.audioAvailable = false
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.audio.muteCount == 0)
+        #expect(h.log.contains("audio skipped"))
+        #expect(h.radios.calls == ["wifi off", "bluetooth off"])
+        #expect(try h.store.read()?.audio == [])
+    }
+
+    @Test func headphonesThatReturnLaterGetTheirSoundBack() async throws {
+        let h = try Harness()
+        h.audio.devices = [speaker, headphones]
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        h.audio.devices = [speaker] // the headphones are gone while the lid is closed
+        h.lid.closed = false
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+        // Radios are done, the headphones' entry stays open.
+        let left = try #require(try h.store.read())
+        #expect(left.active == false && left.wifi == nil && left.bluetooth == nil)
+        #expect(left.audio.map(\.restored) == [true, false])
+
+        h.audio.devices = [speaker, AudioDevice(uid: "headphones", muted: true, volume: 0)]
+        h.send(.audioDeviceAdded(uid: "headphones"))
+        await h.service.waitUntilIdle()
+        #expect(h.audio.restoredCalls == [["speaker"], ["headphones"]])
+        #expect(h.audio.devices.last == headphones)
+        #expect(try h.store.read() == nil)
+    }
+
+    @Test func slowMuteIsAbandonedAfter300MillisecondsAndTheRadiosStillGoOff() async throws {
+        let h = try Harness()
+        h.audio.devices = [speaker]
+        h.audio.muteDelay = 1
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        let started = Date()
+        await h.service.waitUntilIdle()
+        #expect(Date().timeIntervalSince(started) < 0.9)
+        #expect(h.log.lines.contains { $0.hasPrefix("E ") && $0.contains("audio mute: no answer") })
+        #expect(h.radios.calls == ["wifi off", "bluetooth off"])
+    }
+
+    @Test func keepMutedMutesButNeverRemembersOrRestores() async throws {
+        let h = try Harness(keepMuted: true)
+        h.audio.devices = [speaker]
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.audio.muteCount == 1)
+        #expect(try h.store.read()?.audio == [])
+        h.lid.closed = false
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+        #expect(h.audio.restoredCalls.isEmpty)
     }
 
     @Test func quickCloseAndOpenRunsOneAfterTheOtherAndEndsAsItStarted() async throws {

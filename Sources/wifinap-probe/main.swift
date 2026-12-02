@@ -8,6 +8,7 @@ let usage = """
 usage: wifinap-probe events
        wifinap-probe wifi on|off|read
        wifinap-probe bluetooth on|off|read [--get-symbol NAME]
+       wifinap-probe audio list|mute|restore
 """
 
 func fail(_ text: String, code: Int32) -> Never {
@@ -43,6 +44,42 @@ if args.first == "wifi" || args.first == "bluetooth" {
     exit(0)
 }
 
+if args.first == "audio" {
+    guard args.count == 2, ["list", "mute", "restore"].contains(args[1]) else { fail(usage, code: 2) }
+    let outputs = CoreAudioOutputs()
+    let caps = Capabilities.read().map { "0x" + String($0, radix: 16) } ?? "unreadable"
+    print("caps=\(caps) audioAvailable=\(Capabilities.audioAvailable())")
+    func list() {
+        for d in outputs.allOutputs() {
+            print("  \(d.uid) transport=\(d.transport) physical=\(d.physical) mute=\(d.hasMute ? String(d.muted) : "none") volume=\(d.hasVolume ? String(d.volume) : "none")")
+        }
+    }
+    // The values before `mute` wait here until `restore`; `mute` never overwrites them.
+    let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("wifinap-probe-audio.json")
+    let coder = JSONEncoder()
+    switch args[1] {
+    case "list":
+        list()
+    case "mute":
+        guard !FileManager.default.fileExists(atPath: file.path) else { fail("saved values exist at \(file.path); run `audio restore` first", code: 1) }
+        let entries = outputs.outputDevices().map { AudioEntry(uid: $0.uid, muted: $0.muted, volume: $0.volume, restored: false) }
+        do { try coder.encode(entries).write(to: file) } catch { fail("cannot save values: \(error)", code: 1) }
+        let start = Date()
+        let r = outputs.muteAll()
+        print("audio mute: muted=\(r.muted) failed=\(r.failed) \(milliseconds(since: start)) ms")
+        list()
+    default:
+        guard let data = try? Data(contentsOf: file), let entries = try? JSONDecoder().decode([AudioEntry].self, from: data)
+        else { fail("no saved values at \(file.path)", code: 1) }
+        let start = Date()
+        let done = outputs.restore(entries)
+        print("audio restore: restored=\(done.count) of \(entries.count) \(milliseconds(since: start)) ms")
+        if done.count == entries.count { try? FileManager.default.removeItem(at: file) }
+        list()
+    }
+    exit(0)
+}
+
 guard args.first == "events" else {
     fail(usage, code: 2)
 }
@@ -67,7 +104,7 @@ powerEvents = PowerEvents { event in
         line("willSleep", events: powerEvents)
         powerEvents.acknowledgeWillSleep()
     case .hasPoweredOn: line("hasPoweredOn", events: powerEvents)
-    case .started, .uninstall: break
+    case .started, .uninstall, .audioDeviceAdded: break
     }
 }
 

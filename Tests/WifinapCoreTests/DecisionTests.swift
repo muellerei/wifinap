@@ -15,18 +15,33 @@ private func makeSituation(
     lidClosed: Bool = false, causesSleep: Bool = true, awake: Bool = true,
     externalDisplays: Int = 0, settings: Settings = Settings(),
     saved: SavedState? = nil,
-    wifi: RadioReading = .on, bluetooth: RadioReading = .on
+    wifi: RadioReading = .on, bluetooth: RadioReading = .on,
+    audioAvailable: Bool = true, audio: [AudioDevice] = [], at time: Date = now
 ) -> Situation {
     Situation(lidClosed: lidClosed, causesSleep: causesSleep, awake: awake,
-              audioAvailable: true, externalDisplays: externalDisplays, now: now,
+              audioAvailable: audioAvailable, externalDisplays: externalDisplays, now: time,
               settings: settings, saved: saved,
-              current: RadioState(wifi: wifi, bluetooth: bluetooth))
+              current: RadioState(wifi: wifi, bluetooth: bluetooth, audio: audio))
 }
 
 private func closing(wifi: RadioEntry? = RadioEntry(wasOn: true),
-                     bluetooth: RadioEntry? = RadioEntry(wasOn: true)) -> [Action] {
-    [.save(SavedState(active: true, savedAt: now, restoredAt: nil, wifi: wifi, bluetooth: bluetooth, audio: [])),
-     .setWiFi(false), .setBluetooth(false)]
+                     bluetooth: RadioEntry? = RadioEntry(wasOn: true),
+                     audio: [AudioEntry] = [], mute: Bool = true) -> [Action] {
+    [.save(SavedState(active: true, savedAt: now, restoredAt: nil, wifi: wifi, bluetooth: bluetooth, audio: audio))]
+        + (mute ? [.muteAll] : []) + [.setWiFi(false), .setBluetooth(false)]
+}
+
+private let speaker = AudioDevice(uid: "speaker", muted: false, volume: 0.25)
+private let headphones = AudioDevice(uid: "headphones", muted: true, volume: 0.5)
+
+private func entry(_ d: AudioDevice, restored: Bool = false) -> AudioEntry {
+    AudioEntry(uid: d.uid, muted: d.muted, volume: d.volume, restored: restored)
+}
+
+/// Radios restored at `restoredAt`, with the given audio entries.
+private func restoredState(audio: [AudioEntry], restoredAt: Date) -> SavedState {
+    SavedState(active: false, savedAt: restoredAt.addingTimeInterval(-60), restoredAt: restoredAt,
+               wifi: nil, bluetooth: nil, audio: audio)
 }
 
 @Suite struct DecisionTests {
@@ -240,6 +255,118 @@ private func closing(wifi: RadioEntry? = RadioEntry(wasOn: true),
         #expect(actions.contains(.setBluetooth(false)))
     }
 
+    // MARK: audio
+
+    @Test func closingSavesOneEntryPerDeviceAndMutesBeforeTheRadios() {
+        let s = makeSituation(lidClosed: true, audio: [speaker, headphones])
+        #expect(decide(.lidClosed(causesSleep: true), s)
+            == closing(audio: [entry(speaker), entry(headphones)]))
+    }
+
+    @Test func closingWithKeepMutedMutesButSavesNoAudio() {
+        let s = makeSituation(lidClosed: true, settings: Settings(keepMuted: true), audio: [speaker])
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing(audio: []))
+    }
+
+    @Test func closingWithoutAudioAvailableSkipsSound() {
+        let s = makeSituation(lidClosed: true, audioAvailable: false, audio: [speaker])
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing(audio: [], mute: false))
+    }
+
+    @Test func newSaveDropsOpenAudioOfAnOldInactiveState() {
+        let old = restoredState(audio: [entry(headphones)], restoredAt: now.addingTimeInterval(-30))
+        let s = makeSituation(lidClosed: true, saved: old, audio: [speaker])
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing(audio: [entry(speaker)]))
+    }
+
+    @Test func restoreBringsBackPresentDevicesBetweenRadiosAndFinish() {
+        var state = activeState()
+        state.audio = [entry(speaker), entry(headphones)]
+        let s = makeSituation(saved: state, audio: [speaker])
+        #expect(decide(.lidOpened, s)
+            == [.setWiFi(true), .setBluetooth(true), .restoreAudio([entry(speaker)]), .finishRadios(restoredAt: now)])
+    }
+
+    @Test func restoreWithAllDevicesPresentEndsWithDeleteSaved() {
+        var state = activeState()
+        state.audio = [entry(speaker)]
+        let s = makeSituation(saved: state, audio: [speaker])
+        #expect(decide(.lidOpened, s)
+            == [.setWiFi(true), .setBluetooth(true), .restoreAudio([entry(speaker)]),
+                .finishRadios(restoredAt: now), .deleteSaved])
+    }
+
+    @Test func restoreWithKeepMutedTouchesNoAudio() {
+        var state = activeState()
+        state.audio = [entry(speaker)]
+        let s = makeSituation(settings: Settings(keepMuted: true), saved: state, audio: [speaker])
+        #expect(decide(.lidOpened, s)
+            == [.setWiFi(true), .setBluetooth(true), .finishRadios(restoredAt: now), .deleteSaved])
+    }
+
+    @Test func missingAudioDeviceKeepsRadiosClearedAndEntryOpenThenWifiOffByHandStaysOff() {
+        var w = World()
+        var state = activeState()
+        state.audio = [entry(headphones)]
+        w.saved = state
+        w.wifi = .off; w.bluetooth = .off
+        w.apply(decide(.lidOpened, w.current(lidClosed: false)))
+        #expect(w.saved?.active == false)
+        #expect(w.saved?.wifi == nil && w.saved?.bluetooth == nil)
+        #expect(w.saved?.audio == [entry(headphones)])
+
+        w.wifi = .off // user turns Wi-Fi off by hand
+        w.bluetooth = .on
+        let close = decide(.lidClosed(causesSleep: true), w.current(lidClosed: true))
+        guard case .save(let saved) = close[0] else { Issue.record("no save"); return }
+        #expect(saved.wifi == RadioEntry(wasOn: false))
+        w.apply(close)
+        let restore = decide(.lidOpened, w.current(lidClosed: false))
+        #expect(!restore.contains(.setWiFi(true)))
+    }
+
+    @Test func deviceAddedRestoresOnlyThatDeviceThenDeletes() {
+        let state = restoredState(audio: [entry(headphones)], restoredAt: now.addingTimeInterval(-60))
+        let s = makeSituation(saved: state)
+        #expect(decide(.audioDeviceAdded(uid: "headphones"), s)
+            == [.restoreAudio([entry(headphones)]), .deleteSaved])
+    }
+
+    @Test func deviceAddedWithOtherEntriesStillOpenKeepsTheFile() {
+        let state = restoredState(audio: [entry(headphones), entry(speaker)], restoredAt: now.addingTimeInterval(-60))
+        #expect(decide(.audioDeviceAdded(uid: "headphones"), makeSituation(saved: state))
+            == [.restoreAudio([entry(headphones)])])
+    }
+
+    @Test func deviceAddedWithoutActionCases() {
+        let fresh = restoredState(audio: [entry(headphones)], restoredAt: now.addingTimeInterval(-60))
+        let expired = restoredState(audio: [entry(headphones)], restoredAt: now.addingTimeInterval(-601))
+        var active = activeState()
+        active.audio = [entry(headphones)]
+        let done = restoredState(audio: [entry(headphones, restored: true)], restoredAt: now.addingTimeInterval(-60))
+        let uid = Event.audioDeviceAdded(uid: "headphones")
+        #expect(decide(uid, makeSituation(saved: active)).isEmpty)
+        #expect(decide(uid, makeSituation(saved: expired)).isEmpty)
+        #expect(decide(uid, makeSituation(saved: done)).isEmpty)
+        #expect(decide(uid, makeSituation(saved: nil)).isEmpty)
+        #expect(decide(.audioDeviceAdded(uid: "other"), makeSituation(saved: fresh)).isEmpty)
+        #expect(decide(uid, makeSituation(settings: Settings(keepMuted: true), saved: fresh)).isEmpty)
+    }
+
+    @Test func uninstallWithInactiveStateRestoresOpenAudioThenDeletes() {
+        let state = restoredState(audio: [entry(headphones)], restoredAt: now.addingTimeInterval(-60))
+        #expect(decide(.uninstall, makeSituation(saved: state))
+            == [.restoreAudio([entry(headphones)]), .deleteSaved])
+    }
+
+    @Test func uninstallWithActiveStateRestoresAudioBetweenRadiosAndFinish() {
+        var state = activeState()
+        state.audio = [entry(headphones)]
+        #expect(decide(.uninstall, makeSituation(saved: state))
+            == [.setWiFi(true), .setBluetooth(true), .restoreAudio([entry(headphones)]),
+                .finishRadios(restoredAt: now), .deleteSaved])
+    }
+
     // MARK: cycles
 
     /// Applies actions the way the service does, to follow state across events.
@@ -251,6 +378,9 @@ private func closing(wifi: RadioEntry? = RadioEntry(wasOn: true),
             for action in actions {
                 switch action {
                 case .save(let s): saved = s
+                case .muteAll: break
+                case .restoreAudio(let entries):
+                    saved = saved?.markingAudioRestored(uids: Set(entries.map(\.uid)))
                 case .setWiFi(let on): wifi = on ? .on : .off
                 case .setBluetooth(let on): bluetooth = on ? .on : .off
                 case .finishRadios(let at): saved = saved?.afterRestoringRadios(at: at)

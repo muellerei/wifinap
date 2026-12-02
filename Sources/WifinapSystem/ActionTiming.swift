@@ -4,6 +4,8 @@ import Foundation
 enum TimeBudget {
     /// Longest wait for any adapter call.
     static let adapterLimit: TimeInterval = 2
+    /// `muteAll`, all devices together, with or without `WillSleep`.
+    static let muteLimit: TimeInterval = 0.3
     /// `setWiFi(false)` after `WillSleep` has arrived.
     static let wifiOffAfterWillSleep: TimeInterval = 0.7
     /// Deadline for the `WillSleep` acknowledgement.

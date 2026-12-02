@@ -118,6 +118,17 @@ public struct SavedState: Codable, Sendable, Equatable {
         return audio.filter { !$0.restored }
     }
 
+    /// The same state with the audio entries of these devices marked as restored.
+    public func markingAudioRestored(uids: Set<String>) -> SavedState {
+        var copy = self
+        copy.audio = audio.map { entry in
+            var e = entry
+            if uids.contains(e.uid) { e.restored = true }
+            return e
+        }
+        return copy
+    }
+
     /// State after the radios were restored: inactive, no radio entries, audio kept.
     public func afterRestoringRadios(at date: Date) -> SavedState {
         var copy = self
