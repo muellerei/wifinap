@@ -147,15 +147,34 @@ public struct TakeOver: Sendable, Equatable {
     public var bluetooth: Bool
 }
 
+/// Which radios have read "off" since the lid closed (after wifinap's own switch-off, or in an
+/// earlier check). Only a radio that was seen off can have been switched on by hand: one that
+/// never read "off" still reads "on" because wifinap's own switch-off failed or was skipped.
+public struct SeenOff: Sendable, Equatable {
+    public var wifi: Bool
+    public var bluetooth: Bool
+
+    public init(wifi: Bool = false, bluetooth: Bool = false) {
+        self.wifi = wifi
+        self.bluetooth = bluetooth
+    }
+
+    /// Adds the radios that read "off" in `state`; a radio once seen off stays seen off.
+    public func noting(_ state: RadioState) -> SeenOff {
+        SeenOff(wifi: wifi || state.wifi == .off, bluetooth: bluetooth || state.bluetooth == .off)
+    }
+}
+
 /// The user switched a radio on by hand while it was off by wifinap's doing: it reads "on" but the
-/// saved state says it was on before the lid closed. The radio then belongs to the user, so its
-/// `wasOn` becomes `false` and a restore leaves it alone. Only a clear "on" counts; unreadable or
-/// missing readings change nothing. `nil` when nothing was taken over (or the state is not active).
-public func takeOver(_ saved: SavedState, current: RadioState) -> TakeOver? {
+/// saved state says it was on before the lid closed, and it was seen off since. The radio then
+/// belongs to the user, so its `wasOn` becomes `false` and a restore leaves it alone. Only a clear
+/// "on" counts; unreadable or missing readings change nothing. `nil` when nothing was taken over
+/// (or the state is not active).
+public func takeOver(_ saved: SavedState, current: RadioState, seenOff: SeenOff) -> TakeOver? {
     guard saved.active else { return nil }
     var next = saved
-    let wifi = saved.wifi?.wasOn == true && current.wifi == .on
-    let bluetooth = saved.bluetooth?.wasOn == true && current.bluetooth == .on
+    let wifi = saved.wifi?.wasOn == true && current.wifi == .on && seenOff.wifi
+    let bluetooth = saved.bluetooth?.wasOn == true && current.bluetooth == .on && seenOff.bluetooth
     if wifi { next.wifi = RadioEntry(wasOn: false) }
     if bluetooth { next.bluetooth = RadioEntry(wasOn: false) }
     return wifi || bluetooth ? TakeOver(state: next, wifi: wifi, bluetooth: bluetooth) : nil

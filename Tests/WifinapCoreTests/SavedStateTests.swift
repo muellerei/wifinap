@@ -85,13 +85,15 @@ import Testing
 }
 
 @Suite struct TakeOverTests {
+    private let both = SeenOff(wifi: true, bluetooth: true)
+
     private func state(active: Bool = true, wifi: Bool?? = .some(true), bluetooth: Bool?? = .some(true)) -> SavedState {
         SavedState(active: active, savedAt: Date(timeIntervalSince1970: 1_796_000_000), restoredAt: nil,
                    wifi: wifi.map { RadioEntry(wasOn: $0) }, bluetooth: bluetooth.map { RadioEntry(wasOn: $0) }, audio: [])
     }
 
     @Test func aRadioReadingOnThatWasOnBecomesTheUsers() {
-        let result = takeOver(state(), current: RadioState(wifi: .on, bluetooth: .off))
+        let result = takeOver(state(), current: RadioState(wifi: .on, bluetooth: .off), seenOff: both)
         #expect(result?.wifi == true)
         #expect(result?.bluetooth == false)
         #expect(result?.state.wifi == RadioEntry(wasOn: false))
@@ -99,22 +101,40 @@ import Testing
     }
 
     @Test func bothRadiosCanBeTakenOverTogether() {
-        let result = takeOver(state(), current: RadioState(wifi: .on, bluetooth: .on))
+        let result = takeOver(state(), current: RadioState(wifi: .on, bluetooth: .on), seenOff: both)
         #expect(result?.state.wifi == RadioEntry(wasOn: false))
         #expect(result?.state.bluetooth == RadioEntry(wasOn: false))
     }
 
     @Test(arguments: [RadioReading.off, .unreadable, .missing])
     func anythingButOnChangesNothing(reading: RadioReading) {
-        #expect(takeOver(state(), current: RadioState(wifi: reading, bluetooth: reading)) == nil)
+        #expect(takeOver(state(), current: RadioState(wifi: reading, bluetooth: reading), seenOff: both) == nil)
     }
 
     @Test func aRadioThatWasNotOnOrUnknownIsLeftAlone() {
-        #expect(takeOver(state(wifi: false, bluetooth: .some(nil)), current: RadioState(wifi: .on, bluetooth: .on)) == nil)
-        #expect(takeOver(state(wifi: nil, bluetooth: .none), current: RadioState(wifi: .on, bluetooth: .on)) == nil)
+        #expect(takeOver(state(wifi: false, bluetooth: .some(nil)), current: RadioState(wifi: .on, bluetooth: .on), seenOff: both) == nil)
+        #expect(takeOver(state(wifi: nil, bluetooth: .none), current: RadioState(wifi: .on, bluetooth: .on), seenOff: both) == nil)
     }
 
     @Test func anInactiveStateIsNeverTakenOver() {
-        #expect(takeOver(state(active: false), current: RadioState(wifi: .on, bluetooth: .on)) == nil)
+        #expect(takeOver(state(active: false), current: RadioState(wifi: .on, bluetooth: .on), seenOff: both) == nil)
+    }
+
+    @Test func aRadioNeverSeenOffSinceTheCloseIsNotTakenOver() {
+        // The switch-off failed or was skipped: "on" is then wifinap's failure, not the user's doing.
+        let on = RadioState(wifi: .on, bluetooth: .on)
+        #expect(takeOver(state(), current: on, seenOff: SeenOff(wifi: false, bluetooth: false)) == nil)
+        let result = takeOver(state(), current: on, seenOff: SeenOff(wifi: true, bluetooth: false))
+        #expect(result?.wifi == true)
+        #expect(result?.bluetooth == false)
+        #expect(result?.state.bluetooth == RadioEntry(wasOn: true))
+    }
+
+    @Test func seenOffRemembersOnlyRadiosThatReadOff() {
+        let seen = SeenOff().noting(RadioState(wifi: .off, bluetooth: .on))
+        #expect(seen == SeenOff(wifi: true, bluetooth: false))
+        let later = seen.noting(RadioState(wifi: .on, bluetooth: .off))
+        #expect(later == SeenOff(wifi: true, bluetooth: true)) // once seen off, stays seen
+        #expect(SeenOff().noting(RadioState(wifi: .unreadable, bluetooth: .missing)) == SeenOff())
     }
 }

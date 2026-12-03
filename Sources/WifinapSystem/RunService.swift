@@ -39,6 +39,8 @@ final class RunService {
     private var abortRestore = false
     private var forceOffAfterAbort = false
     private var takeOverTimer: Task<Void, Never>?
+    /// Radios seen off since the last close; reset when a close saves.
+    private var seenOff = SeenOff()
 
     init(radios: RadioControl, audio: AudioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
          sleepDeadline: TimeInterval = TimeBudget.sleepDeadline, wifiRetryDelay: TimeInterval = 2,
@@ -233,6 +235,7 @@ final class RunService {
             while true {
                 do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
                 guard let self else { return }
+                if Task.isCancelled { return }
                 self.enqueueTakeOverCheck()
                 delay = interval
             }
@@ -257,7 +260,10 @@ final class RunService {
               current.wifi?.wasOn == true || current.bluetooth?.wasOn == true else { return }
         let reading = await readCurrent(radios: true, audio: false)
         // Re-read after the await: a `WillSleep` may have come in meanwhile.
-        guard awake, let latest = saved, let taken = takeOver(latest, current: reading) else { return }
+        guard awake, let latest = saved else { return }
+        let seen = seenOff.noting(reading)
+        seenOff = seen
+        guard let taken = takeOver(latest, current: reading, seenOff: seen) else { return }
         saved = taken.state
         await persist("update") { [store] in try store.write(taken.state) }
         if taken.wifi { log.notice("wifi taken over by hand: switched on while closed, a restore leaves it alone") }
@@ -281,6 +287,7 @@ final class RunService {
             switch action {
             case .save(let state):
                 saved = state
+                seenOff = SeenOff()
                 await persist("save") { [store] in try store.write(state) }
                 log.notice("saved state: wifi=\(Self.describe(state.wifi)) bluetooth=\(Self.describe(state.bluetooth))")
             case .muteAll:
@@ -382,6 +389,7 @@ final class RunService {
             // Switching on that does not show "on" gets one more try (a cold start can take a moment).
         } while on && result?.succeeded != true && result?.reading != .missing && attempts < 2
         result?.attempts = attempts
+        if !on, result?.reading == .off { seenOff.wifi = true }
         report("wifi", on: on, result, limit: limit)
     }
 
@@ -407,6 +415,7 @@ final class RunService {
         let result = await timedCall(limit: limit, late: { late in
             log.notice("bluetooth off finished late: read back \(late.reading)")
         }) { [radios] in radios.setBluetooth(false, timeout: limit) }
+        if result?.reading == .off { seenOff.bluetooth = true }
         report("bluetooth", on: false, result, limit: limit)
     }
 
