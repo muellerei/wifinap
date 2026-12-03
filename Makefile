@@ -12,8 +12,11 @@ BINDIR := $(PREFIX)/bin
 
 .PHONY: build test install
 
+# The linker only embeds the Info.plist; signing again binds it and names the program after
+# its bundle identifier (`codesign -dvv` then shows `Info.plist entries=`).
 build:
 	swift build -c release
+	codesign --force -s - .build/release/wifinap
 
 test:
 	swift test $(TEST_FLAGS)

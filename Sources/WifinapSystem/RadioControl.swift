@@ -7,6 +7,7 @@ protocol RadioControl: Sendable {
     func readBluetooth(timeout: TimeInterval) -> RadioReading
     /// One attempt.
     func setWiFi(_ on: Bool) -> SwitchResult
+    func bluetoothAuthorization(timeout: TimeInterval) -> BluetoothAuthorization
     func setBluetooth(_ on: Bool, timeout: TimeInterval) -> SwitchResult
 }
 
@@ -15,6 +16,7 @@ struct SystemRadios: RadioControl {
 
     func readWiFi() -> RadioReading { WiFi.read() }
     func readBluetooth(timeout: TimeInterval) -> RadioReading { bluetooth.read(timeout: timeout) }
+    func bluetoothAuthorization(timeout: TimeInterval) -> BluetoothAuthorization { bluetooth.authorization(timeout: timeout) }
     /// One attempt; the service retries a switch-on itself, with a time limit per attempt.
     func setWiFi(_ on: Bool) -> SwitchResult { WiFi.setOnce(on) }
     func setBluetooth(_ on: Bool, timeout: TimeInterval) -> SwitchResult { bluetooth.set(on, timeout: timeout) }

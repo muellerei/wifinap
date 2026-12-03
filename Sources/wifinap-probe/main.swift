@@ -8,6 +8,7 @@ let usage = """
 usage: wifinap-probe events
        wifinap-probe wifi on|off|read
        wifinap-probe bluetooth on|off|read [--get-symbol NAME]
+       wifinap-probe bluetooth auth
        wifinap-probe bluetooth check [--get-symbol NAME] [--set-symbol NAME]
        wifinap-probe audio list|mute|restore
 """
@@ -26,6 +27,12 @@ func symbol(_ flag: String, default value: String) -> String {
     guard let i = args.firstIndex(of: flag) else { return value }
     guard i + 1 < args.count else { fail(usage, code: 2) }
     return args[i + 1]
+}
+
+if args.first == "bluetooth", args.count == 2, args[1] == "auth" {
+    let start = Date()
+    print("bluetooth auth: \(Bluetooth().authorization().word) \(milliseconds(since: start)) ms")
+    exit(0)
 }
 
 if args.first == "bluetooth", args.count >= 2, args[1] == "check" {

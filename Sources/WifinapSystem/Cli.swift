@@ -37,6 +37,7 @@ struct StatusReader: Sendable {
     var lid: @Sendable () -> LidReading
     var wifi: @Sendable () -> RadioReading
     var bluetooth: @Sendable () -> (reading: RadioReading, reason: BluetoothMissingReason?)
+    var bluetoothAuthorization: @Sendable () -> BluetoothAuthorization = { .allowedAlways }
     var now: @Sendable () -> Date
 
     /// A running instance holds `run.lock`; a free lock means none runs.
@@ -72,6 +73,7 @@ struct StatusReader: Sendable {
         let bluetooth = bluetooth()
         let snapshot = StatusSnapshot(serviceRunning: serviceRunning(), lid: lid(), wifi: wifi(),
                                       bluetooth: bluetooth.reading, bluetoothMissingReason: bluetooth.reason,
+                                      bluetoothAuthorization: bluetoothAuthorization(),
                                       saved: saved(), settings: settings())
         return Commands.statusText(snapshot, log: log())
     }
@@ -123,7 +125,8 @@ public enum Cli {
             directory: Paths.supportDirectory(), runner: SystemProcessRunner(),
             settings: { SettingsStore(defaults: .standard).read() },
             lid: { Lid.read().map { $0.closed ? .closed : .open } ?? .unknown },
-            wifi: { WiFi.read() }, bluetooth: { bluetooth.readWithReason() }, now: { Date() })
+            wifi: { WiFi.read() }, bluetooth: { bluetooth.readWithReason() },
+            bluetoothAuthorization: { bluetooth.authorization() }, now: { Date() })
         print(reader.text())
         return 0
     }

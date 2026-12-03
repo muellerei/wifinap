@@ -18,11 +18,17 @@ jobs:
       - name: macOS version
         run: sw_vers
       - run: swift build -c release
+      - name: Bind the Info.plist by signing again
+        run: codesign --force -s - "$(swift build -c release --show-bin-path)/wifinap"
       - run: swift test
       - name: Locate release binaries
         run: echo "BIN=$(swift build -c release --show-bin-path)" >> "$GITHUB_ENV"
       - name: Embedded Info.plist is present in wifinap
         run: otool -P "$BIN/wifinap" | grep -q NSBluetoothAlwaysUsageDescription
+      - name: Info.plist is bound to the signature
+        run: |
+          codesign -dvv "$BIN/wifinap" 2>&1 | grep -q 'Info.plist entries='
+          if codesign -dvv "$BIN/wifinap" 2>&1 | grep -q 'Info.plist=not bound'; then exit 1; fi
       - name: Control check, wifinap-probe has no embedded Info.plist
         run: |
           if otool -P "$BIN/wifinap-probe" | grep -q NSBluetoothAlwaysUsageDescription; then

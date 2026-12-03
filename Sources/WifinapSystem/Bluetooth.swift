@@ -1,3 +1,4 @@
+import CoreBluetooth
 import Foundation
 import WifinapCore
 
@@ -21,6 +22,7 @@ public final class Bluetooth: Sendable {
 
     private let getFunction: GetFunction?
     private let setFunction: SetFunction?
+    private let authorizationSource: @Sendable () -> BluetoothAuthorization
     private let queue = DispatchQueue(label: "\(bundleIdentifier).bluetooth")
 
     /// A missing symbol leaves the adapter reporting `missing`; the rest keeps working.
@@ -32,12 +34,33 @@ public final class Bluetooth: Sendable {
         }
         getFunction = load(getSymbol, as: CGetFunction.self).map { cGet -> GetFunction in { cGet() } }
         setFunction = load(setSymbol, as: CSetFunction.self).map { cSet -> SetFunction in { cSet($0) } }
+        authorizationSource = Bluetooth.systemAuthorization
     }
 
     /// Takes the controller functions directly; for tests.
-    init(get: GetFunction?, set: SetFunction?) {
+    init(get: GetFunction?, set: SetFunction?,
+         authorization: @escaping @Sendable () -> BluetoothAuthorization = { .allowedAlways }) {
         getFunction = get
         setFunction = set
+        authorizationSource = authorization
+    }
+
+    /// The grant as the system reports it; a class property, so it creates no manager and opens no
+    /// window. `.unknown` when the read does not finish within `timeout`.
+    public func authorization(timeout: TimeInterval = Bluetooth.defaultTimeout) -> BluetoothAuthorization {
+        let source = authorizationSource
+        return run(timeout: timeout, { source() }) ?? .unknown
+    }
+
+    /// Reads the real property; replaced in tests.
+    private static func systemAuthorization() -> BluetoothAuthorization {
+        switch CBManager.authorization {
+        case .notDetermined: .notDetermined
+        case .restricted: .restricted
+        case .denied: .denied
+        case .allowedAlways: .allowedAlways
+        @unknown default: .unknown
+        }
     }
 
     public var available: Bool { getFunction != nil && setFunction != nil }

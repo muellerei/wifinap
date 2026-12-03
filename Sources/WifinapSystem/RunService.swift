@@ -134,6 +134,8 @@ final class RunService {
         if work.warmUp {
             let reading = await offload { [radios] in radios.readBluetooth(timeout: TimeBudget.adapterLimit) }
             log.notice("bluetooth warm-up read: \(reading)")
+            let grant = await offload { [radios] in radios.bluetoothAuthorization(timeout: TimeBudget.adapterLimit) }
+            log.notice("bluetooth authorization: \(grant.word)")
         }
         let lid = env.lid()
         let lidClosed = lid?.closed ?? false
@@ -320,7 +322,16 @@ final class RunService {
     }
 
     private func switchBluetooth(_ on: Bool) async {
-        let limit = TimeBudget.bluetoothLimit(switchingOn: on, sinceWillSleep: sinceWillSleep())
+        let fullLimit = TimeBudget.bluetoothLimit(switchingOn: on, sinceWillSleep: sinceWillSleep())
+        // Read at every switch: the grant can change while the service runs. Only an explicit
+        // refusal stops the switch; the time spent here comes off the limit of the switch itself.
+        let checkStart = Date()
+        let grant = await offload { [radios] in radios.bluetoothAuthorization(timeout: fullLimit) }
+        if grant.blocksSwitching {
+            log.notice("bluetooth not authorized: \(grant.word), \(Self.word(on)) skipped")
+            return
+        }
+        let limit = max(0.1, fullLimit - Date().timeIntervalSince(checkStart))
         if on {
             // Restoring has no deadline: wait for the whole switch-on. The adapter limits each
             // attempt itself and retries once (a cold start takes about 3 s).

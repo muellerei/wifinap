@@ -45,6 +45,19 @@ final class FakeController: @unchecked Sendable {
 }
 
 @Suite struct BluetoothTests {
+    @Test func authorizationPassesTheSystemValueThrough() {
+        let b = Bluetooth(get: { 1 }, set: { _ in }, authorization: { .denied })
+        #expect(b.authorization() == .denied)
+    }
+
+    @Test func authorizationThatHangsIsUnknown() {
+        let b = Bluetooth(get: { 1 }, set: { _ in }, authorization: {
+            Thread.sleep(forTimeInterval: 0.6)
+            return .denied
+        })
+        #expect(b.authorization(timeout: 0.1) == .unknown)
+    }
+
     @Test func switchingOffThatTakesEffectLaterSucceedsInOneAttempt() {
         let fake = FakeController(state: 1, delay: 0.2)
         let result = fake.bluetooth().set(false, timeout: 0.8, retryDelay: 0.01)

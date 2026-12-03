@@ -100,7 +100,7 @@ public enum Commands {
             "service: \(status.serviceRunning ? "running" : "not running")",
             "lid: \(status.lid.rawValue)",
             "wifi: \(word(status.wifi))",
-            "bluetooth: \(word(status.bluetooth))\(missingNote(status.bluetooth, status.bluetoothMissingReason))",
+            bluetoothLine(status),
             "saved: \(describe(status.saved))",
         ]
         out += Commands.lines(status.settings)
@@ -113,6 +113,14 @@ public enum Commands {
             out.append("  sudo /usr/bin/log show --predicate '\(logPredicate)' --last 24h")
         }
         return out.joined(separator: "\n")
+    }
+
+    private static func bluetoothLine(_ status: StatusSnapshot) -> String {
+        if status.bluetoothAuthorization.blocksSwitching {
+            return "bluetooth: not authorized (\(status.bluetoothAuthorization.word)), "
+                + "allow it in System Settings > Privacy & Security > Bluetooth"
+        }
+        return "bluetooth: \(word(status.bluetooth))\(missingNote(status.bluetooth, status.bluetoothMissingReason))"
     }
 
     private static func missingNote(_ reading: RadioReading, _ reason: BluetoothMissingReason?) -> String {
@@ -166,16 +174,20 @@ public struct StatusSnapshot: Sendable, Equatable {
     public var wifi: RadioReading
     public var bluetooth: RadioReading
     public var bluetoothMissingReason: BluetoothMissingReason?
+    public var bluetoothAuthorization: BluetoothAuthorization
     public var saved: SavedStatus
     public var settings: Settings
 
     public init(serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
-                bluetoothMissingReason: BluetoothMissingReason?, saved: SavedStatus, settings: Settings) {
+                bluetoothMissingReason: BluetoothMissingReason?,
+                bluetoothAuthorization: BluetoothAuthorization = .allowedAlways,
+                saved: SavedStatus, settings: Settings) {
         self.serviceRunning = serviceRunning
         self.lid = lid
         self.wifi = wifi
         self.bluetooth = bluetooth
         self.bluetoothMissingReason = bluetoothMissingReason
+        self.bluetoothAuthorization = bluetoothAuthorization
         self.saved = saved
         self.settings = settings
     }

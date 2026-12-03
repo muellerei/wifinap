@@ -29,3 +29,24 @@ public struct RadioState: Sendable, Equatable {
         self.audio = audio
     }
 }
+
+/// What the system says about this program's right to use Bluetooth (`CBManager.authorization`).
+public enum BluetoothAuthorization: Sendable, Equatable {
+    case notDetermined, restricted, denied, allowedAlways
+    /// Not read in time, or a value this version does not know.
+    case unknown
+
+    /// Only an explicit refusal stops the switching. `notDetermined` does not: on macOS 15 the
+    /// private switch function works without any grant, and blocking would leave Bluetooth on.
+    public var blocksSwitching: Bool { self == .denied || self == .restricted }
+
+    public var word: String {
+        switch self {
+        case .notDetermined: "notDetermined"
+        case .restricted: "restricted"
+        case .denied: "denied"
+        case .allowedAlways: "allowedAlways"
+        case .unknown: "unknown"
+        }
+    }
+}

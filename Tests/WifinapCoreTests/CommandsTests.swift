@@ -89,6 +89,23 @@ import Testing
         #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: missing\nsaved: none\n"))
     }
 
+    @Test func refusedBluetoothGrantIsShownWithWhereToChangeIt() {
+        var s = snapshot()
+        s.bluetoothAuthorization = .denied
+        #expect(Commands.statusText(s, log: .lines([])).contains(
+            "\nbluetooth: not authorized (denied), allow it in System Settings > Privacy & Security > Bluetooth\nsaved: none\n"))
+        s.bluetoothAuthorization = .restricted
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: not authorized (restricted), "))
+    }
+
+    @Test func otherGrantStatesLeaveTheBluetoothLineAlone() {
+        var s = snapshot()
+        for auth in [BluetoothAuthorization.notDetermined, .allowedAlways, .unknown] {
+            s.bluetoothAuthorization = auth
+            #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: unreadable\nsaved: none\n"))
+        }
+    }
+
     @Test func activeSavedStateShowsSinceAndOpenAudio() {
         let text = Commands.statusText(snapshot(saved: .state(active: true, since: at, openAudio: 2)), log: .lines([]))
         #expect(text.contains("saved: active since 2026-11-30T00:53:20Z, open audio entries: 2\n"))

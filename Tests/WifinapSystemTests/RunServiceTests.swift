@@ -16,6 +16,8 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     var bluetoothOnAttempts = 1
     /// Wi-Fi switch-on calls that leave the radio off (the read-back shows `off`) before one takes.
     var wifiOnFailures = 0
+    /// What the system says about the Bluetooth grant; changes between events like the real one.
+    var authorization: BluetoothAuthorization = .allowedAlways
 
     init(wifi: Bool, bluetooth: Bool) {
         wifiOn = wifi
@@ -32,6 +34,11 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     func readBluetooth(timeout: TimeInterval) -> RadioReading {
         lock.lock(); defer { lock.unlock() }
         return bluetoothOn ? .on : .off
+    }
+
+    func bluetoothAuthorization(timeout: TimeInterval) -> BluetoothAuthorization {
+        lock.lock(); defer { lock.unlock() }
+        return authorization
     }
 
     func setWiFi(_ on: Bool) -> SwitchResult {
@@ -184,6 +191,55 @@ final class Harness {
         #expect(try h.store.read() == nil)
         #expect(h.log.contains("wifi off: read back off"))
         #expect(h.log.contains("bluetooth on: read back on"))
+    }
+
+    @Test(arguments: [BluetoothAuthorization.denied, .restricted])
+    func refusedBluetoothIsNotSwitchedButWiFiAndSoundAre(auth: BluetoothAuthorization) async throws {
+        let h = try Harness()
+        h.radios.authorization = auth
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off"])
+        #expect(h.audio.muteCount == 1)
+        #expect(h.log.contains("bluetooth not authorized: \(auth.word)"))
+
+        h.lid.closed = false
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off", "wifi on"])
+    }
+
+    @Test(arguments: [BluetoothAuthorization.notDetermined, .allowedAlways, .unknown])
+    func otherGrantStatesSwitchBluetoothAsBefore(auth: BluetoothAuthorization) async throws {
+        let h = try Harness()
+        h.radios.authorization = auth
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off", "bluetooth off"])
+        #expect(!h.log.contains("not authorized"))
+    }
+
+    @Test func theGrantIsReadAgainAtEverySwitch() async throws {
+        let h = try Harness()
+        h.radios.authorization = .denied
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        h.radios.authorization = .allowedAlways
+        h.lid.closed = false
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off", "wifi on", "bluetooth on"])
+    }
+
+    @Test func startLogsTheGrantOnce() async throws {
+        let h = try Harness()
+        h.radios.authorization = .notDetermined
+        h.service.start()
+        await h.service.waitUntilIdle()
+        #expect(h.log.lines.filter { $0.contains("bluetooth authorization: notDetermined") }.count == 1)
     }
 
     @Test func radioOffBeforeStaysOffAfterRestore() async throws {
