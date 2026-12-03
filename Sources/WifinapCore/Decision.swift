@@ -65,7 +65,11 @@ public func decide(_ event: Event, _ s: Situation) -> [Action] {
         // Also with `exemptClamshell`: the Mac sleeps anyway, and this catches missed lid messages.
         return s.lidClosed && !active ? closing(s) : []
     case .lidOpened:
-        return s.awake ? restoring(s) : []
+        // Without `HasPoweredOn` since `WillSleep`, a lid opened during a real wake still reports
+        // reduced capabilities (no audio; `HasPoweredOn` follows about 0.2 s later). Full
+        // capabilities mean the Mac never went to sleep: restore now, since `HasPoweredOn` may
+        // only come after a sleep that another program delays (measured: 32 s).
+        return s.awake || s.audioAvailable ? restoring(s) : []
     case .hasPoweredOn:
         return !s.lidClosed ? restoring(s) : []
     case .started:

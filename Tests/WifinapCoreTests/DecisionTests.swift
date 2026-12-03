@@ -141,10 +141,15 @@ private func restoredState(audio: [AudioEntry], restoredAt: Date) -> SavedState 
         #expect(decide(.lidOpened, s) == [.setWiFi(true), .setBluetooth(true), .finishRadios(restoredAt: now), .deleteSaved])
     }
 
-    @Test func lidOpenedWhileAsleepDoesNothingThenPoweredOnRestores() {
-        let s = makeSituation(awake: false, saved: activeState())
+    @Test func lidOpenedDuringWakeDoesNothingThenPoweredOnRestores() {
+        let s = makeSituation(awake: false, saved: activeState(), audioAvailable: false)
         #expect(decide(.lidOpened, s).isEmpty)
         #expect(decide(.hasPoweredOn, s) == [.setWiFi(true), .setBluetooth(true), .finishRadios(restoredAt: now), .deleteSaved])
+    }
+
+    @Test func lidOpenedAfterWillSleepWithoutSleepRestores() {
+        let s = makeSituation(awake: false, saved: activeState(), wifi: .off, bluetooth: .off, audioAvailable: true)
+        #expect(decide(.lidOpened, s) == [.setWiFi(true), .setBluetooth(true), .finishRadios(restoredAt: now), .deleteSaved])
     }
 
     @Test func lidOpenedWithoutActiveStateDoesNothing() {
