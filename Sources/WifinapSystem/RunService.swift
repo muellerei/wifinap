@@ -164,9 +164,12 @@ final class RunService {
             // A restore was cut short by this sleep before `finishRadios`: switch off again, without
             // a new `save`. The saved state is still active, so `decide` would return nothing.
             // (After `finishRadios` it is inactive, and `decide` closes with a full `save`.)
-            // Sound first, as when closing; no new `save`.
+            // Sound first, as when closing; no new `save`. Pause and mains-with-`onlyOnBattery`
+            // keep it off, as for every other close.
             actions = []
-            if lidClosed {
+            let suppressed = closingSuppressed(
+                settings: settings, onMains: settings.onlyOnBattery && env.onMains(), now: env.now())
+            if lidClosed && !suppressed {
                 if audioAvailable { actions.append(.muteAll) }
                 actions += [.setWiFi(false), .setBluetooth(false)]
             }

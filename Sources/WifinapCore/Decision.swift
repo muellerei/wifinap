@@ -97,9 +97,15 @@ private func closeUnlessExempt(_ s: Situation, causesSleep: Bool) -> [Action] {
     return closing(s)
 }
 
-/// Closing paths only; every restore ignores both exemptions.
+/// Closing paths only; every restore ignores both exemptions. Also used by the caller that
+/// switches off again after a cut-short restore, so the rule exists once. `onMains` only counts
+/// with `onlyOnBattery`.
+public func closingSuppressed(settings: Settings, onMains: Bool, now: Date) -> Bool {
+    (settings.onlyOnBattery && onMains) || settings.pause.isActive(at: now)
+}
+
 private func mainsExempt(_ s: Situation) -> Bool {
-    (s.settings.onlyOnBattery && s.onMains) || s.settings.pause.isActive(at: s.now)
+    closingSuppressed(settings: s.settings, onMains: s.onMains, now: s.now)
 }
 
 private func entry(_ reading: RadioReading) -> RadioEntry? {

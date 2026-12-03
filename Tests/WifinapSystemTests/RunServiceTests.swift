@@ -409,6 +409,37 @@ final class Harness {
         #expect(h.audio.muteCount == 1) // sound first, then the radios
     }
 
+    private static let cutShortState = SavedState(
+        active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
+        wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: [])
+
+    @Test func aRestoreCutShortOnMainsWithOnlyOnBatteryDoesNotSwitchOffAgain() async throws {
+        let h = try Harness(wifi: false, bluetooth: false, onlyOnBattery: true) { try StateStore(directory: $0).write(Self.cutShortState) }
+        h.radios.bluetoothDelay = 0.5
+        h.service.start()
+        try await Task.sleep(nanoseconds: 250_000_000) // restore is inside "bluetooth on"
+        h.lid.onMains = true
+        h.lid.closed = true
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi on", "bluetooth on"])
+        #expect(h.audio.muteCount == 0)
+        #expect(h.log.contains("restore cut short"))
+    }
+
+    @Test func aRestoreCutShortDuringAnActivePauseDoesNotSwitchOffAgain() async throws {
+        let h = try Harness(wifi: false, bluetooth: false, pause: .untilResume) { try StateStore(directory: $0).write(Self.cutShortState) }
+        h.radios.bluetoothDelay = 0.5
+        h.service.start()
+        try await Task.sleep(nanoseconds: 250_000_000)
+        h.lid.closed = true
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi on", "bluetooth on"])
+        #expect(h.audio.muteCount == 0)
+        #expect(h.log.contains("restore cut short"))
+    }
+
     @Test func restoreWaitsForTheWholeBluetoothSwitchOnIncludingItsSecondAttempt() async throws {
         let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
                                wifi: nil, bluetooth: RadioEntry(wasOn: true), audio: [])
