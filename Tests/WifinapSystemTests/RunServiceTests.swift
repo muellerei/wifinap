@@ -534,4 +534,23 @@ final class Harness {
         #expect(h.radios.state == (false, false))
         #expect(h.log.contains("second attempt skipped"))
     }
+
+    @Test func eventDescriptionLeavesOutTheDeviceUID() {
+        let uid = "AA-BB-CC-DD-EE-FF:output"
+        let text = RunService.describe(.audioDeviceAdded(uid: uid))
+        #expect(text == "audioDeviceAdded")
+        #expect(!text.contains(uid))
+        #expect(RunService.describe(.lidClosed(causesSleep: true)) == "lidClosed(causesSleep: true)")
+    }
+
+    @Test func eventLogLineLeavesOutTheDeviceUID() async throws {
+        let uid = "AA-BB-CC-DD-EE-FF:output"
+        let h = try Harness()
+        h.service.start()
+        await h.service.waitUntilIdle()
+        h.send(.audioDeviceAdded(uid: uid))
+        await h.service.waitUntilIdle()
+        #expect(h.log.contains("event audioDeviceAdded:"))
+        #expect(!h.log.lines.contains { $0.contains(uid) })
+    }
 }

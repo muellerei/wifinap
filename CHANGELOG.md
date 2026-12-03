@@ -30,3 +30,4 @@ Found while checking the first build by hand. None of these was ever in a releas
 - **Restoring Wi-Fi had no second try**, while Bluetooth did. A cold start can take a moment, so a restore that does not read back "on" is retried once after two seconds.
 - **`uninstall` always said it had restored the radios**, also when nothing was saved. It now says "nothing saved to restore" in that case.
 - **`wifinap-probe` cut long event names** such as `lidClosed(causesSleep: false)` at a fixed column width.
+- **A Bluetooth headphone's hardware address could land in the log.** The log line for a new sound device printed the whole event, including the device UID, and the log is public. The line now names the event only.

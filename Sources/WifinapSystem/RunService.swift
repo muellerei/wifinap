@@ -170,7 +170,7 @@ final class RunService {
                 log.notice("audio skipped: not available now (dark wake)")
             }
         }
-        log.notice("event \(work.event): \(actions.map(Self.describe).joined(separator: ", "))")
+        log.notice("event \(Self.describe(work.event)): \(actions.map(Self.describe).joined(separator: ", "))")
         await execute(actions)
     }
 
@@ -355,6 +355,21 @@ final class RunService {
     private nonisolated static func describe(_ entry: RadioEntry?) -> String {
         guard let entry else { return "none" }
         return entry.wasOn.map(word) ?? "unknown"
+    }
+
+    /// The event as it goes into the log. Not the enum's default description: that would print the
+    /// device UID of an added audio device, and a Bluetooth headphone's UID is its hardware address.
+    nonisolated static func describe(_ event: Event) -> String {
+        switch event {
+        case .lidClosed(let causesSleep): "lidClosed(causesSleep: \(causesSleep))"
+        case .lidOpened: "lidOpened"
+        case .canSystemSleep: "canSystemSleep"
+        case .willSleep: "willSleep"
+        case .hasPoweredOn: "hasPoweredOn"
+        case .started: "started"
+        case .audioDeviceAdded: "audioDeviceAdded"
+        case .uninstall: "uninstall"
+        }
     }
 
     private nonisolated static func describe(_ action: Action) -> String {
