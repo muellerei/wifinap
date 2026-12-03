@@ -102,6 +102,7 @@ final class FakeAudio: AudioControl, @unchecked Sendable {
     private var _muteCount = 0
     private var _restored: [[String]] = []
     var muteDelay: TimeInterval = 0
+    var restoreDelay: TimeInterval = 0
 
     init(devices: [AudioDevice] = []) { _devices = devices }
 
@@ -123,6 +124,7 @@ final class FakeAudio: AudioControl, @unchecked Sendable {
     }
 
     func restore(_ entries: [AudioEntry]) -> Set<String> {
+        if restoreDelay > 0 { Thread.sleep(forTimeInterval: restoreDelay) }
         let present = Set(devices.map(\.uid))
         let done = entries.filter { present.contains($0.uid) }
         lock.lock(); _restored.append(entries.map(\.uid)); lock.unlock()
@@ -424,6 +426,56 @@ final class Harness {
         h.lid.closed = true
         h.send(.willSleep)
         await h.service.waitUntilIdle()
+    }
+
+    @Test func aRestoreCutShortAfterTheSoundIsRestoredKeepsTheSoundRestorableForTheNextOpen() async throws {
+        let speaker = AudioDevice(uid: "speaker", muted: false, volume: 0.25)
+        let entry = AudioEntry(uid: "speaker", muted: false, volume: 0.25, restored: false)
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: [entry])
+        let h = try Harness(wifi: false, bluetooth: false) { try StateStore(directory: $0).write(state) }
+        h.audio.devices = [AudioDevice(uid: "speaker", muted: true, volume: 0.25)]
+        // The sound restore is the slow step: the sleep arrives while it runs, so the restore is cut
+        // short right after it, before the radios are finished.
+        h.audio.restoreDelay = 0.5
+        h.service.start()
+        try await Task.sleep(nanoseconds: 250_000_000)
+        h.lid.closed = true
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.log.contains("restore cut short"))
+        #expect(h.audio.muteCount == 1)
+        #expect(h.audio.devices.first?.muted == true)
+        // The sound is muted again, so its entry is open again, in memory and on disk.
+        #expect(h.service.saved?.audio == [entry])
+        #expect(try h.store.read()?.audio == [entry])
+
+        h.audio.restoreDelay = 0
+        h.lid.closed = false
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+        #expect(h.audio.restoredCalls.last == ["speaker"])
+        #expect(h.audio.devices == [speaker])
+        #expect(try h.store.read() == nil)
+    }
+
+    @Test func aRestoreCutShortDuringAPauseLeavesTheRestoredSoundEntryRestored() async throws {
+        let entry = AudioEntry(uid: "speaker", muted: false, volume: 0.25, restored: false)
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: [entry])
+        let h = try Harness(wifi: false, bluetooth: false, pause: .untilResume) { try StateStore(directory: $0).write(state) }
+        h.audio.devices = [AudioDevice(uid: "speaker", muted: true, volume: 0.25)]
+        h.audio.restoreDelay = 0.5
+        h.service.start()
+        try await Task.sleep(nanoseconds: 250_000_000)
+        h.lid.closed = true
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.log.contains("restore cut short"))
+        #expect(h.audio.muteCount == 0)
+        // Nothing was muted again, so the sound stays as restored.
+        #expect(h.audio.devices.first?.muted == false)
+        #expect(try h.store.read()?.audio.map(\.restored) == [true])
     }
 
     @Test func aRestoreCutShortDoesNotSwitchOffARadioTheUserTookOver() async throws {

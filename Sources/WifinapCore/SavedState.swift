@@ -129,6 +129,18 @@ public struct SavedState: Codable, Sendable, Equatable {
         return copy
     }
 
+    /// The same state with every audio entry open again: the sound was muted again after a restore
+    /// had already marked its entries, so the next restore has to bring it back.
+    public func reopeningAudio() -> SavedState {
+        var copy = self
+        copy.audio = audio.map { entry in
+            var e = entry
+            e.restored = false
+            return e
+        }
+        return copy
+    }
+
     /// State after the radios were restored: inactive, no radio entries, audio kept.
     public func afterRestoringRadios(at date: Date) -> SavedState {
         var copy = self

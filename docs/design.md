@@ -70,7 +70,7 @@ With an active saved state:
 
 Wi-Fi comes before Bluetooth so that a slow Bluetooth does not hold up the network. Nothing is ever switched off while restoring.
 
-If `WillSleep` arrives while a restore runs, the rest of it is dropped ("restore cut short" in the log). If the state is still active at that point, the sleep switches off again, without a new `save`, every radio that is not marked as taken over by hand (`wasOn: false`) and mutes the sound, unless a pause is active or `onlyOnBattery` is set and the Mac is on mains; the same rule as for every other close then keeps the radios and the sound as they are. If `finishRadios` had already run, the state is inactive and the normal close runs with a fresh save.
+If `WillSleep` arrives while a restore runs, the rest of it is dropped ("restore cut short" in the log). If the state is still active at that point, the sleep switches off again, without a new `save`, every radio that is not marked as taken over by hand (`wasOn: false`) and mutes the sound, unless a pause is active or `onlyOnBattery` is set and the Mac is on mains; the same rule as for every other close then keeps the radios and the sound as they are. If `finishRadios` had already run, the state is inactive and the normal close runs with a fresh save. When that sleep mutes the sound again, the sound entries that an earlier step of the restore had marked as restored are marked open again and the file is written, so the next lid open puts them back.
 
 The sleep is not held up for this. If a Bluetooth call of the restore is still running when the 2 s acknowledge timer fires, the Mac goes to sleep with the radios as they are, and the switch-off runs when the process gets time again, in the next wake. Bluetooth usually answers in about half a second, so this needs a Bluetooth call that hangs.
 
@@ -133,6 +133,7 @@ How the state moves:
 | none or inactive | close | active, new `savedAt`. Open sound entries of an old inactive state are dropped. |
 | active | close, repeated lid message, `WillSleep` | unchanged |
 | active | hand-switch check takes a radio over | still active, that radio's `wasOn` set to `false`, file written |
+| active | restore cut short, sound muted again | still active, sound entries open again (`restored: false`), file written |
 | active | restore | inactive, `restoredAt` set, radio entries removed, sound entries kept while open |
 | inactive | sound output added, entry open | that entry restored; file deleted when none is open (expired entries stay until the next close) |
 | any | uninstall | deleted |

@@ -158,6 +158,7 @@ final class RunService {
         let settings = env.settings()
 
         var actions: [Action]
+        var mutedAgain = false
         let forceOff = forceOffAfterAbort && saved?.active == true
         if case .willSleep = event { forceOffAfterAbort = false }
         if case .willSleep = event, forceOff {
@@ -169,7 +170,10 @@ final class RunService {
             actions = []
             let suppressed = closingSuppressed(settings: settings, onMains: env.onMains(), now: env.now())
             if lidClosed && !suppressed {
-                if audioAvailable { actions.append(.muteAll) }
+                if audioAvailable {
+                    actions.append(.muteAll)
+                    mutedAgain = true
+                }
                 // A radio the user took over (`wasOn == false`) stays on: it belongs to the user now.
                 if saved?.wifi?.wasOn != false { actions.append(.setWiFi(false)) }
                 if saved?.bluetooth?.wasOn != false { actions.append(.setBluetooth(false)) }
@@ -194,6 +198,17 @@ final class RunService {
         }
         log.notice("event \(Self.describe(event)): \(actions.map(Self.describe).joined(separator: ", "))")
         await execute(actions)
+        if mutedAgain { await reopenAudioEntries() }
+    }
+
+    /// The sound was muted again after a cut-short restore that had already marked its entries as
+    /// restored. Their values are still the ones from before the first close, so open them again for
+    /// the next restore.
+    private func reopenAudioEntries() async {
+        guard let current = saved, current.audio.contains(where: \.restored) else { return }
+        let next = current.reopeningAudio()
+        saved = next
+        await persist("update") { [store] in try store.write(next) }
     }
 
     private func needsCurrent(_ event: Event, lidClosed: Bool) -> Bool {
