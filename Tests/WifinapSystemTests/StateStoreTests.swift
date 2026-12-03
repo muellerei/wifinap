@@ -52,6 +52,22 @@ import WifinapCore
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
     }
 
+    /// The old file stays whole when a write fails. A write straight into `state.json` would
+    /// succeed here, because the file itself is writable, and replace the old content.
+    @Test func failedWriteKeepsTheOldFile() throws {
+        let dir = try tempDir()
+        let store = StateStore(directory: dir)
+        try store.write(sample)
+        let before = try Data(contentsOf: dir.appendingPathComponent("state.json"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        #expect(throws: StateStoreError.self) {
+            try store.write(sample.afterRestoringRadios(at: Date(timeIntervalSince1970: 1_796_000_100)))
+        }
+        #expect(try Data(contentsOf: dir.appendingPathComponent("state.json")) == before)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["state.json"])
+    }
+
     @Test func invalidJSONIsCorruptAndFileUntouched() throws {
         let dir = try tempDir()
         let file = dir.appendingPathComponent("state.json")

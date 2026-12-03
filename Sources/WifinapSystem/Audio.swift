@@ -20,10 +20,10 @@ public struct AudioDeviceInfo: Sendable, Equatable {
 public struct CoreAudioOutputs: Sendable {
     public init() {}
 
-    private static let transportVirtual: UInt32 = 0x7669_7274 // 'virt'
-    private static let transportAggregate: UInt32 = 0x6772_7570 // 'grup'
-    private static let transportAutoAggregate: UInt32 = 0x6667_7270 // 'fgrp'
-    private static let virtualMainVolume: UInt32 = 0x766D_7663 // 'vmvc'
+    private static let transportVirtual: UInt32 = 0x7669_7274 // 'virt', kAudioDeviceTransportTypeVirtual (AudioHardwareBase.h)
+    private static let transportAggregate: UInt32 = 0x6772_7570 // 'grup', kAudioDeviceTransportTypeAggregate (AudioHardwareBase.h)
+    private static let transportAutoAggregate: UInt32 = 0x6667_7270 // 'fgrp', kAudioDeviceTransportTypeAutoAggregate (AudioHardwareDeprecated.h)
+    private static let virtualMainVolume: UInt32 = 0x766D_7663 // 'vmvc', kAudioHardwareServiceDeviceProperty_VirtualMainVolume (AudioHardwareService.h)
 
     private static func address(_ selector: UInt32, scope: UInt32 = kAudioObjectPropertyScopeGlobal,
                                 element: UInt32 = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
