@@ -34,12 +34,21 @@ case .config:
         }
         exit(0)
     }
-case .install, .status:
+case .pause:
+    switch Commands.parsePause(Array(arguments.dropFirst()), now: Date()) {
+    case .failure(let error):
+        printError(error.message)
+        exit(error.exitCode)
+    case .success(let pause):
+        exit(Cli.setPause(pause))
+    }
+case .install, .status, .resume:
     if case .failure(let error) = Commands.parseNoArguments(command, Array(arguments.dropFirst())) {
         printError(error.message)
         exit(error.exitCode)
     }
     if command == .status { exit(Cli.status()) }
+    if command == .resume { exit(Cli.setPause(.none)) }
     exit(Cli.install(programPath: Bundle.main.executablePath ?? CommandLine.arguments[0]))
 case .uninstall:
     switch Commands.parseUninstall(Array(arguments.dropFirst())) {

@@ -40,6 +40,7 @@ struct StatusReader: Sendable {
     var bluetoothAuthorization: @Sendable () -> BluetoothAuthorization = { .allowedAlways }
     var wifiNeedsAdministrator: @Sendable () -> Bool = { false }
     var now: @Sendable () -> Date
+    var timeZone: TimeZone = .current
 
     /// A running instance holds `run.lock`; a free lock means none runs.
     private func serviceRunning() -> Bool {
@@ -80,8 +81,8 @@ struct StatusReader: Sendable {
                                       bluetoothAuthorization: bluetoothAuthorization(),
                                       wifiNeedsAdministrator: wifiNeedsAdministrator(),
                                       wifiLastFailure: log.wifiFailure,
-                                      saved: saved(), settings: settings())
-        return Commands.statusText(snapshot, log: log.outcome)
+                                      saved: saved(), settings: settings(), now: now())
+        return Commands.statusText(snapshot, log: log.outcome, timeZone: timeZone)
     }
 }
 
@@ -122,6 +123,13 @@ public enum Cli {
         } catch {
             return fail("wifinap uninstall: \(error)")
         }
+    }
+
+    /// Writes the pause (`.none` is `resume`) and prints what it did.
+    public static func setPause(_ pause: Pause, now: Date = Date()) -> Int32 {
+        SettingsStore(defaults: .standard).writePause(pause)
+        print(Commands.pauseConfirmation(pause, now: now))
+        return 0
     }
 
     /// Prints the status; the exit code is always 0.

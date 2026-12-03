@@ -105,6 +105,40 @@ private func restoredState(audio: [AudioEntry], restoredAt: Date) -> SavedState 
         #expect(decide(.willSleep, s) == closing())
     }
 
+    // MARK: pause
+
+    private func paused(_ pause: Pause) -> Settings { Settings(pause: pause) }
+
+    @Test(arguments: [Pause.until(now.addingTimeInterval(60)), .untilResume])
+    func activePauseSwitchesNothingOnLidClosedWillSleepAndStart(pause: Pause) {
+        let s = makeSituation(lidClosed: true, settings: paused(pause))
+        #expect(decide(.lidClosed(causesSleep: true), s).isEmpty)
+        #expect(decide(.willSleep, s).isEmpty)
+        #expect(decide(.started, s).isEmpty)
+    }
+
+    @Test func expiredPauseCloses() {
+        let s = makeSituation(lidClosed: true, settings: paused(.until(now.addingTimeInterval(-1))))
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing())
+        #expect(decide(.willSleep, s) == closing())
+    }
+
+    @Test func pauseEndingExactlyNowIsOver() {
+        let s = makeSituation(lidClosed: true, settings: paused(.until(now)))
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing())
+    }
+
+    @Test func restoreAndUninstallRunDuringPause() {
+        let restore = [Action.setWiFi(true), .setBluetooth(true), .finishRadios(restoredAt: now), .deleteSaved]
+        let s = makeSituation(settings: paused(.untilResume), saved: activeState())
+        #expect(decide(.hasPoweredOn, s) == restore)
+        #expect(decide(.lidOpened, s) == restore)
+        #expect(decide(.started, s) == restore)
+        let closed = makeSituation(lidClosed: true, settings: paused(.untilResume), saved: activeState())
+        #expect(decide(.uninstall, closed) == [.setWiFi(true), .setBluetooth(true),
+                                               .finishRadios(restoredAt: now), .deleteSaved])
+    }
+
     // MARK: onlyOnBattery
 
     private let batteryOnly = Settings(onlyOnBattery: true)

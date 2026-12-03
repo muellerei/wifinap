@@ -55,6 +55,70 @@ import Testing
     }
 }
 
+@Suite struct PauseCommandTests {
+    let at = Date(timeIntervalSince1970: 1_796_000_000)
+
+    @Test(arguments: [("30m", 1800.0), ("2h", 7200.0), ("1d", 86400.0), ("1m", 60.0), ("90m", 5400.0)])
+    func validDurationsAddUpFromNow(text: String, seconds: Double) {
+        #expect(Commands.parsePause([text], now: at) == .success(.until(at.addingTimeInterval(seconds))))
+    }
+
+    @Test func noDurationPausesUntilResume() {
+        #expect(Commands.parsePause([], now: at) == .success(.untilResume))
+    }
+
+    @Test(arguments: ["", "30", "m", "h30", "0m", "00h", "-5m", "1.5h", "2w", "30M", "1 h", "+3m", "99999d", "٣m"])
+    func invalidDurationsFailWithCodeTwo(text: String) throws {
+        let error = try #require(Commands.parsePause([text], now: at).failureValue)
+        #expect(error.exitCode == 2)
+        #expect(error.message.contains("wifinap pause"))
+    }
+
+    @Test func moreThanOneArgumentFails() {
+        #expect(Commands.parsePause(["30m", "x"], now: at).failureValue?.exitCode == 2)
+    }
+
+    @Test func pauseIsNotAConfigKey() {
+        #expect(Commands.parseConfig(["pausedUntil"]).failureValue?.exitCode == 2)
+        #expect(!Commands.validKeys.contains("pausedUntil"))
+        #expect(Commands.lines(Settings(pause: .untilResume)).count == SettingKey.allCases.count)
+    }
+
+    @Test func pauseIsActiveUntilItsEndOnly() {
+        #expect(Pause.none.isActive(at: at) == false)
+        #expect(Pause.until(at.addingTimeInterval(1)).isActive(at: at))
+        #expect(Pause.until(at).isActive(at: at) == false)
+        #expect(Pause.untilResume.isActive(at: at))
+    }
+
+    let berlin = TimeZone(identifier: "Europe/Berlin")!
+    let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+
+    @Test func confirmationNamesTheEnd() {
+        #expect(Commands.pauseConfirmation(.untilResume, now: at) == "paused until resume")
+        #expect(Commands.pauseConfirmation(.until(at), now: at, timeZone: berlin) == "paused until 2026-11-30T01:53:20+0100")
+        #expect(Commands.pauseConfirmation(.until(at), now: at, timeZone: tokyo) == "paused until 2026-11-30T09:53:20+0900")
+        #expect(Commands.pauseConfirmation(.none, now: at) == "resumed")
+    }
+
+    @Test func statusShowsThePauseLine() {
+        func line(_ pause: Pause, saved: SavedStatus = .none) -> String? {
+            let s = StatusSnapshot(serviceRunning: true, lid: .open, wifi: .on, bluetooth: .on,
+                                   bluetoothMissingReason: nil, saved: saved, settings: Settings(pause: pause), now: at)
+            return Commands.statusText(s, log: .lines([]), timeZone: berlin).split(separator: "\n").first { $0.hasPrefix("paused:") }.map(String.init)
+        }
+        #expect(line(.none) == "paused: no")
+        #expect(line(.until(at.addingTimeInterval(-5))) == "paused: no")
+        #expect(line(.until(at.addingTimeInterval(5))) == "paused: until 2026-11-30T01:53:25+0100")
+        // The saved line uses the same local format.
+        let text = Commands.statusText(StatusSnapshot(serviceRunning: true, lid: .open, wifi: .on, bluetooth: .on,
+            bluetoothMissingReason: nil, saved: .state(active: true, since: at, openAudio: 0), settings: Settings(), now: at),
+            log: .lines([]), timeZone: tokyo)
+        #expect(text.contains("saved: active since 2026-11-30T09:53:20+0900,"))
+        #expect(line(.untilResume) == "paused: until resume")
+    }
+}
+
 @Suite struct StatusTextTests {
     let at = Date(timeIntervalSince1970: 1_796_000_000)
 
@@ -66,7 +130,7 @@ import Testing
     @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {
         let text = Commands.statusText(snapshot(), log: .lines(["line one", "line two"]))
         #expect(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) == [
-            "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none",
+            "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none", "paused: no",
             "exemptClamshell: true", "keepMuted: false", "onlyOnBattery: true", "", "line one", "line two",
         ])
     }
@@ -165,12 +229,12 @@ import Testing
     }
 
     @Test func activeSavedStateShowsSinceAndOpenAudio() {
-        let text = Commands.statusText(snapshot(saved: .state(active: true, since: at, openAudio: 2)), log: .lines([]))
+        let text = Commands.statusText(snapshot(saved: .state(active: true, since: at, openAudio: 2)), log: .lines([]), timeZone: .gmt)
         #expect(text.contains("saved: active since 2026-11-30T00:53:20Z, open audio entries: 2\n"))
     }
 
     @Test func inactiveSavedStateIsShownAsInactive() {
-        let text = Commands.statusText(snapshot(saved: .state(active: false, since: at, openAudio: 1)), log: .lines([]))
+        let text = Commands.statusText(snapshot(saved: .state(active: false, since: at, openAudio: 1)), log: .lines([]), timeZone: .gmt)
         #expect(text.contains("saved: inactive since 2026-11-30T00:53:20Z, open audio entries: 1\n"))
     }
 

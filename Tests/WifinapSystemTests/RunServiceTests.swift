@@ -150,7 +150,7 @@ final class Harness {
     let service: RunService
     var acknowledgements = 0
 
-    init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false, onlyOnBattery: Bool = false,
+    init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false, onlyOnBattery: Bool = false, pause: Pause = .none,
          wifiRetryDelay: TimeInterval = 0.05,
          prepare: (URL) throws -> Void = { _ in }) throws {
         dir = FileManager.default.temporaryDirectory
@@ -164,7 +164,7 @@ final class Harness {
             externalDisplays: { 0 }, audioAvailable: { lid.audioAvailable },
             now: { Date(timeIntervalSince1970: 1_796_000_000) },
             uptime: { ProcessInfo.processInfo.systemUptime },
-            settings: { Settings(keepMuted: keepMuted, onlyOnBattery: onlyOnBattery) },
+            settings: { Settings(keepMuted: keepMuted, onlyOnBattery: onlyOnBattery, pause: pause) },
             onMains: { lid.onMains })
         service = RunService(radios: radios, audio: audio, store: StateStore(directory: dir), environment: env, log: log,
                              sleepDeadline: sleepDeadline, wifiRetryDelay: wifiRetryDelay)
@@ -474,6 +474,33 @@ final class Harness {
         h.send(.lidOpened)
         await h.service.waitUntilIdle()
         #expect(h.audio.restoredCalls.isEmpty)
+    }
+
+    @Test func anActivePauseKeepsTheRadiosAloneButARestoreStillRuns() async throws {
+        // The Harness clock stands at 1_796_000_000.
+        let h = try Harness(pause: .until(Date(timeIntervalSince1970: 1_796_000_060)))
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true), .willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls.isEmpty)
+        #expect(try h.store.read() == nil)
+
+        let r = try Harness(wifi: false, bluetooth: false, pause: .untilResume) { dir in
+            try StateStore(directory: dir).write(SavedState(
+                active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
+                wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: []))
+        }
+        r.send(.hasPoweredOn)
+        await r.service.waitUntilIdle()
+        #expect(r.radios.calls == ["wifi on", "bluetooth on"])
+    }
+
+    @Test func anExpiredPauseClosesAsUsual() async throws {
+        let h = try Harness(pause: .until(Date(timeIntervalSince1970: 1_795_999_999)))
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off", "bluetooth off"])
     }
 
     @Test func onlyOnBatterySwitchesNothingOnMainsUntilTheMacSleepsOnBattery() async throws {

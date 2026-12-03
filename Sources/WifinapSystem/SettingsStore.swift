@@ -17,6 +17,10 @@ public struct SettingsStore: @unchecked Sendable {
     public func read() -> Settings {
         var settings = Settings()
         for key in SettingKey.allCases { settings[key] = defaults.bool(forKey: key.rawValue) }
+        // A date far in the future stands for "until resume"; anything but a date is no pause.
+        if let end = defaults.object(forKey: Self.pauseKey) as? Date {
+            settings.pause = end == .distantFuture ? .untilResume : .until(end)
+        }
         return settings
     }
 
@@ -24,8 +28,19 @@ public struct SettingsStore: @unchecked Sendable {
         defaults.set(value, forKey: key.rawValue)
     }
 
+    private static let pauseKey = "pausedUntil"
+
+    public func writePause(_ pause: Pause) {
+        switch pause {
+        case .none: defaults.removeObject(forKey: Self.pauseKey)
+        case .until(let end): defaults.set(end, forKey: Self.pauseKey)
+        case .untilResume: defaults.set(Date.distantFuture, forKey: Self.pauseKey)
+        }
+    }
+
     /// Removes the stored options (`uninstall --purge`).
     public func purge() {
         for key in SettingKey.allCases { defaults.removeObject(forKey: key.rawValue) }
+        defaults.removeObject(forKey: Self.pauseKey)
     }
 }

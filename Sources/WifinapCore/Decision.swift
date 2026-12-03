@@ -97,8 +97,9 @@ private func closeUnlessExempt(_ s: Situation, causesSleep: Bool) -> [Action] {
     return closing(s)
 }
 
+/// Closing paths only; every restore ignores both exemptions.
 private func mainsExempt(_ s: Situation) -> Bool {
-    s.settings.onlyOnBattery && s.onMains
+    (s.settings.onlyOnBattery && s.onMains) || s.settings.pause.isActive(at: s.now)
 }
 
 private func entry(_ reading: RadioReading) -> RadioEntry? {

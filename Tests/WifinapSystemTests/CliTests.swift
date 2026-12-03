@@ -153,11 +153,13 @@ func tempHome() throws -> URL {
         defer { defaults.removePersistentDomain(forName: name) }
         let store = SettingsStore(defaults: defaults)
         store.write(.keepMuted, true)
+        store.writePause(.untilResume)
 
         let first = try setup(nil)
         try await performUninstall(directory: first.dir, agent: first.agent, purge: nil, radios: FakeRadios(wifi: true, bluetooth: true),
                                    audio: FakeAudio(), environment: environment(lidClosed: false), log: RecordingLog(), onWait: {})
         #expect(store.read().keepMuted == true)
+        #expect(store.read().pause == .untilResume)
 
         let second = try setup(nil)
         try await performUninstall(directory: second.dir, agent: second.agent, purge: store, radios: FakeRadios(wifi: true, bluetooth: true),
@@ -253,13 +255,14 @@ final class Holder: @unchecked Sendable {
 
     @Test func readsTheSavedStateAtEveryCall() throws {
         let dir = Paths.supportDirectory(home: try tempHome().path)
-        let r = reader(dir: dir, runner: FakeRunner())
+        var r = reader(dir: dir, runner: FakeRunner())
+        r.timeZone = TimeZone(identifier: "Asia/Tokyo")!
         #expect(r.text().contains("saved: none"))
         try StateStore(directory: dir).write(SavedState(
             active: true, savedAt: Date(timeIntervalSince1970: 1_796_000_000), restoredAt: nil,
             wifi: RadioEntry(wasOn: true), bluetooth: nil,
             audio: [AudioEntry(uid: "a", muted: false, volume: 0.5, restored: false)]))
-        #expect(r.text().contains("saved: active since 2026-11-30T00:53:20Z, open audio entries: 1"))
+        #expect(r.text().contains("saved: active since 2026-11-30T09:53:20+0900, open audio entries: 1"))
     }
 
     @Test func damagedSavedStateIsReportedNotThrown() throws {

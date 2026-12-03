@@ -79,7 +79,33 @@ public enum Commands {
         }
     }
 
-    /// `install` and `status` take no arguments.
+    /// `pause` takes nothing (until `resume`) or one duration: a whole number of 1 to 9999
+    /// followed by `m`, `h` or `d`. Nothing is written for an error.
+    public static func parsePause(_ arguments: [String], now: Date) -> Result<Pause, CommandError> {
+        let usage = "wifinap pause: usage: wifinap pause [<number>m|<number>h|<number>d]"
+        guard arguments.count <= 1 else { return .failure(CommandError(message: usage)) }
+        guard let text = arguments.first else { return .success(.untilResume) }
+        guard let unit = text.last, let factor = ["m": 60.0, "h": 3600.0, "d": 86400.0][String(unit)] else {
+            return .failure(CommandError(message: "\(usage), not '\(text)'"))
+        }
+        let digits = text.dropLast()
+        guard (1...4).contains(digits.count), digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let number = Int(digits), number > 0 else {
+            return .failure(CommandError(message: "\(usage), not '\(text)'"))
+        }
+        return .success(.until(now.addingTimeInterval(Double(number) * factor)))
+    }
+
+    /// The line `pause` and `resume` print.
+    public static func pauseConfirmation(_ pause: Pause, now: Date, timeZone: TimeZone = .current) -> String {
+        switch pause {
+        case .none: "resumed"
+        case .until(let end): "paused until \(time(end, timeZone))"
+        case .untilResume: "paused until resume"
+        }
+    }
+
+    /// `install`, `status` and `resume` take no arguments.
     public static func parseNoArguments(_ command: Subcommand, _ arguments: [String]) -> Result<Void, CommandError> {
         arguments.isEmpty ? .success(())
             : .failure(CommandError(message: "wifinap \(command.rawValue): takes no arguments"))
@@ -98,13 +124,14 @@ public enum Commands {
 
     /// Text for `wifinap status`: one `key: value` line per item, an empty line, then the
     /// protocol lines (or the hint when the log cannot be read).
-    public static func statusText(_ status: StatusSnapshot, log: LogOutcome) -> String {
+    public static func statusText(_ status: StatusSnapshot, log: LogOutcome, timeZone: TimeZone = .current) -> String {
         var out = [
             "service: \(status.serviceRunning ? "running" : "not running")",
             "lid: \(status.lid.rawValue)",
             "wifi: \(word(status.wifi))\(wifiNote(status))",
             bluetoothLine(status),
-            "saved: \(describe(status.saved))",
+            "saved: \(describe(status.saved, timeZone))",
+            "paused: \(pauseWord(status.settings.pause, now: status.now, timeZone))",
         ]
         out += Commands.lines(status.settings)
         out.append("")
@@ -170,13 +197,25 @@ public enum Commands {
         }
     }
 
-    private static func describe(_ saved: SavedStatus) -> String {
+    private static func pauseWord(_ pause: Pause, now: Date, _ timeZone: TimeZone) -> String {
+        switch pause {
+        case .until(let end) where end > now: "until \(time(end, timeZone))"
+        case .untilResume: "until resume"
+        default: "no"
+        }
+    }
+
+    /// ISO 8601 in the given time zone (the user's by default), e.g. `2026-12-03T17:01:06+0100`.
+    private static func time(_ date: Date, _ timeZone: TimeZone) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: timeZone))
+    }
+
+    private static func describe(_ saved: SavedStatus, _ timeZone: TimeZone) -> String {
         switch saved {
         case .none: return "none"
         case .unreadable: return "unreadable (the file is damaged or from another version)"
         case .state(let active, let since, let openAudio):
-            let time = since.formatted(.iso8601)
-            return "\(active ? "active" : "inactive") since \(time), open audio entries: \(openAudio)"
+            return "\(active ? "active" : "inactive") since \(time(since, timeZone)), open audio entries: \(openAudio)"
         }
     }
 }
@@ -211,12 +250,14 @@ public struct StatusSnapshot: Sendable, Equatable {
     public var wifiLastFailure: String?
     public var saved: SavedStatus
     public var settings: Settings
+    /// For judging whether a pause is still on.
+    public var now: Date
 
     public init(serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
                 bluetoothMissingReason: BluetoothMissingReason?,
                 bluetoothAuthorization: BluetoothAuthorization = .allowedAlways,
                 wifiNeedsAdministrator: Bool = false, wifiLastFailure: String? = nil,
-                saved: SavedStatus, settings: Settings) {
+                saved: SavedStatus, settings: Settings, now: Date = Date()) {
         self.serviceRunning = serviceRunning
         self.lid = lid
         self.wifi = wifi
@@ -227,6 +268,7 @@ public struct StatusSnapshot: Sendable, Equatable {
         self.wifiLastFailure = wifiLastFailure
         self.saved = saved
         self.settings = settings
+        self.now = now
     }
 }
 

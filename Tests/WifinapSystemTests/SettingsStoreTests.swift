@@ -45,4 +45,37 @@ import WifinapCore
         SettingsStore(defaults: try #require(UserDefaults(suiteName: name))).write(.exemptClamshell, true)
         #expect(reader.read().exemptClamshell == true)
     }
+
+    @Test func pauseRoundTripsAndIsRemovedByNone() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SettingsStore(defaults: defaults)
+        #expect(store.read().pause == .none)
+        let end = Date(timeIntervalSince1970: 1_796_000_000)
+        store.writePause(.until(end))
+        #expect(store.read().pause == .until(end))
+        #expect(defaults.object(forKey: "pausedUntil") as? Date == end)
+        store.writePause(.untilResume)
+        #expect(store.read().pause == .untilResume)
+        store.writePause(.none)
+        #expect(store.read().pause == .none)
+        #expect(defaults.object(forKey: "pausedUntil") == nil)
+    }
+
+    @Test func purgeRemovesThePause() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SettingsStore(defaults: defaults)
+        store.writePause(.untilResume)
+        store.purge()
+        #expect(store.read() == Settings())
+        #expect(defaults.object(forKey: "pausedUntil") == nil)
+    }
+
+    @Test func aWrongTypeUnderThePauseKeyReadsAsNoPause() throws {
+        let (defaults, name) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("tomorrow", forKey: "pausedUntil")
+        #expect(SettingsStore(defaults: defaults).read().pause == .none)
+    }
 }

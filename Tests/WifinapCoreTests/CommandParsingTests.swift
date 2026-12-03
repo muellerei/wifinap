@@ -2,7 +2,7 @@ import Testing
 @testable import WifinapCore
 
 @Suite struct CommandParsingTests {
-    @Test(arguments: ["run", "install", "uninstall", "status", "config"])
+    @Test(arguments: ["run", "install", "uninstall", "status", "config", "pause", "resume"])
     func knownSubcommands(name: String) {
         #expect(Subcommand(argument: name)?.rawValue == name)
     }
