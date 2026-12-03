@@ -1,8 +1,45 @@
 # wifinap
 
+[![ci](https://github.com/muellerei/wifinap/actions/workflows/ci.yml/badge.svg)](https://github.com/muellerei/wifinap/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/github/license/muellerei/wifinap)](LICENSE)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-blue)](#install)
+[![Swift 6](https://img.shields.io/badge/Swift-6-orange)](Package.swift)
+
 Close the lid of your MacBook and wifinap switches Wi-Fi and Bluetooth off and mutes the sound. Open the lid and it puts back what was on before. Whatever you had switched off yourself stays off.
 
-It runs as a small background service in your user session. You do not operate it; `wifinap status` shows what it did.
+![What wifinap does when the lid closes and opens: Wi-Fi and Bluetooth go off and the sound is muted; when the lid opens, what was on comes back, and a Bluetooth you had switched off yourself stays off](docs/images/lid.svg)
+
+*Drawn, not recorded: an illustration of the sequence.*
+
+It writes down what was on before it switches anything, so a crash or a restart does not lose it. It also works in clamshell mode, with the lid closed and an external display attached, where the Mac stays awake; an option leaves that case alone. When the Mac wakes with the lid closed, for maintenance or because of a notification, it switches nothing on. It runs as a small background service in your user session. You do not operate it; `wifinap status` shows what it did.
+
+<p align="center">
+  <a href="#install">Install</a> · <a href="#why">Why</a> · <a href="#what-makes-it-different">What makes it different</a> · <a href="#what-it-does">What it does</a> · <a href="#options">Options</a> · <a href="#what-it-can-reach">What it can reach</a> · <a href="#limits">Limits</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+## Install
+
+Requirements: macOS 13 or later to build, and the Command Line Tools (`xcode-select --install`) with Swift 6. Xcode is not needed. Only macOS 15.7.3 has been tried by hand, on one MacBook Air with Apple silicon. See [Limits](#limits).
+
+```bash
+git clone https://github.com/muellerei/wifinap.git
+cd wifinap
+make install
+```
+
+`make install` builds the release binary, copies it into the `bin` folder under `PREFIX` (the `.local` folder in your home directory unless you set `PREFIX`), and runs `wifinap install`. That writes `~/Library/LaunchAgents/net.muellerei.wifinap.plist` and loads it, so the service starts at every login and launchd restarts it if it stops. To use the `wifinap` command by name, that `bin` folder has to be on your `PATH`; the service itself does not depend on it, because the plist holds the full path.
+
+The first time the service loads, macOS may tell you that a new background item was added. That is the LaunchAgent.
+
+Running `make install` again updates the program. The new file goes in next to the old one and replaces it with `mv`, because on Apple silicon the kernel ends a process whose program file is overwritten in place.
+
+### Check that it runs
+
+```bash
+wifinap status
+```
+
+`service: running` means the LaunchAgent is loaded and the service holds its lock. To see it work, close the lid, wait a moment, open it and run `wifinap status` again. The last lines are the log entries of the past 24 hours. This is a real run, shortened: the full output also has an `event …` line per event and a `saved state: …` line at each close.
 
 ```text
 $ wifinap status
@@ -22,7 +59,23 @@ keepMuted: false
 2026-12-03 12:41:55.220 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] audio restored: 1 of 1 device(s)
 ```
 
-New here? Ideas, questions and a quick "works on my setup" are all welcome. Here's how: [CONTRIBUTING.md](CONTRIBUTING.md).
+## Why
+
+A Mac with the lid closed is not always asleep. It wakes for short maintenance periods, and apps use them to reach the network. On the Mac this was measured on (a MacBook Air with macOS 15.7.3), the power log showed 58 dark wakes in eight days, mostly hourly and 45 seconds long, with up to 949 connection attempts in one wake. Wi-Fi was off, switched by hand before closing the lid, and every attempt failed with "No network route". wifinap does that switch-off for you, and for Bluetooth too, and puts everything back when you open the lid. It does not stop the Mac from waking: see [Fewer night wakes](#fewer-night-wakes).
+
+wifinap also mutes every physical output when the lid closes, so the Mac makes no sound while it is closed, and puts mute state and volume back when you open it.
+
+## What makes it different
+
+- **Wi-Fi, Bluetooth and sound in one tool.** One lid close switches all three. Sound is muted before Bluetooth goes off, because a Bluetooth headphone that disappears makes the speakers the output.
+- **Works in clamshell mode.** With an external display the Mac stays awake with the lid closed, and wifinap still switches. `exemptClamshell` leaves that case alone, and wifinap then switches when the Mac goes to sleep.
+- **Switches on only what was on.** A radio you had switched off yourself stays off. A sound output keeps its own mute state and volume.
+- **Quiet in a wake with the lid closed.** Maintenance wakes and notification wakes switch nothing on.
+- **The memory goes to disk first.** The remembered state is written before anything is switched, and it survives a crash and a restart. A second lid close without an open in between does not overwrite it.
+- **Never holds up sleep.** wifinap confirms the system's sleep request within two seconds, even if Bluetooth does not answer.
+- **Reads every radio back.** Each switch is checked and the result goes to the system log, so `wifinap status` can show what happened.
+- **No administrator rights, no network connections, no packages to install.** See [What it can reach](#what-it-can-reach).
+- **Built and tested on macOS 15 and macOS 26** in CI on every push, including a check that the private Bluetooth function is still present.
 
 ## What it does
 
@@ -46,33 +99,6 @@ If a Bluetooth headphone was the output, it is gone after Bluetooth goes off and
 - It does not support several users logged in at the same time.
 
 Clamshell mode (lid closed, external display attached) is covered under [Options](#options) and [Limits](#limits).
-
-## Requirements
-
-- macOS 13 or later to build. Only macOS 15.7.3 has been tried, on one MacBook Air with Apple silicon. See [Limits](#limits).
-- Command Line Tools (`xcode-select --install`) with Swift 6. Xcode is not needed to build.
-
-## Install
-
-```bash
-git clone https://github.com/muellerei/wifinap.git
-cd wifinap
-make install
-```
-
-`make install` builds the release binary, copies it into the `bin` folder under `PREFIX` (the `.local` folder in your home directory unless you set `PREFIX`), and runs `wifinap install`. That writes `~/Library/LaunchAgents/net.muellerei.wifinap.plist` and loads it, so the service starts at every login and launchd restarts it if it stops. To use the `wifinap` command by name, that `bin` folder has to be on your `PATH`; the service itself does not depend on it, because the plist holds the full path.
-
-The first time the service loads, macOS may tell you that a new background item was added. That is the LaunchAgent.
-
-Running `make install` again updates the program. The new file goes in next to the old one and replaces it with `mv`, because on Apple silicon the kernel ends a process whose program file is overwritten in place.
-
-### Check that it runs
-
-```bash
-wifinap status
-```
-
-`service: running` means the LaunchAgent is loaded and the service holds its lock. To see it work, close the lid, wait a moment, open it and run `wifinap status` again. The last lines are the log entries of the past 24 hours; the example above is shortened, the real output also has an `event …` line per event and a `saved state: …` line at each close.
 
 ## Options
 
@@ -121,6 +147,15 @@ This stops the service and restores whatever is remembered (it never switches an
 
 The program file stays where `make install` put it; delete it from the `bin` folder under your `PREFIX` if you want it gone.
 
+## What it can reach
+
+- **Network:** nothing. The program has no network code and opens no connection.
+- **Rights:** it runs as you, in your login session, and needs no administrator rights.
+- **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. It holds no network names and no list of Bluetooth devices.
+- **Log:** the system log, subsystem `net.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
+- **Programs it starts:** `/bin/launchctl` on install and uninstall, `/usr/bin/log` for `wifinap status`.
+- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
+
 ## Limits
 
 - **Tested only on macOS 15.7.3.** macOS 26 and 27 have not been tried. Under macOS 26, another tool that switches Bluetooth this way was reported to crash without a Bluetooth usage description. wifinap carries one in an embedded `Info.plist` as a safeguard; whether macOS 26 reads it has not been tested. CI builds and tests wifinap on macOS 15 and macOS 26 and checks on both that the private Bluetooth function is still present (`wifinap-probe bluetooth check`) and that the usage text is embedded in the `wifinap` binary. Whether macOS 26 actually reads that text when wifinap switches Bluetooth only a real Mac running macOS 26 can show.
@@ -159,6 +194,10 @@ No known switch (Power Nap, the flag, Location Services) stops these wakes. wifi
 ## How it works
 
 The event table and the format of the remembered state are in [docs/design.md](docs/design.md). The reasons behind the larger choices are in [docs/adr](docs/adr).
+
+## Contributing
+
+New here? Ideas, questions and a quick "works on my setup" are all welcome. Here's how: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

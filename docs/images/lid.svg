@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="300" viewBox="0 0 780 300" role="img" aria-labelledby="t d">
+  <title id="t">what wifinap does when the lid closes and opens</title>
+  <desc id="d">A table of Wi-Fi, Bluetooth and sound in three states. With the lid open before: Wi-Fi on, Bluetooth off because you switched it off yourself, sound on at 63 percent. With the lid closed: Wi-Fi off, Bluetooth off, sound muted. With the lid open again: Wi-Fi on, Bluetooth still off because it was off before, sound back at 63 percent.</desc>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; white-space: pre; }
+    .dim { fill: #8b949e; } .fg { fill: #e6edf3; } .y { fill: #e3b341; } .g { fill: #3fb950; } .b { fill: #58a6ff; }
+    .s { font-size: 13px; } .h { font-size: 12px; letter-spacing: 1px; }
+  </style>
+  <rect width="780" height="300" rx="10" fill="#0d1117"/>
+  <rect width="780" height="34" rx="10" fill="#161b22"/><rect y="24" width="780" height="10" fill="#161b22"/>
+  <circle cx="22" cy="17" r="5.5" fill="#ff5f56"/><circle cx="42" cy="17" r="5.5" fill="#ffbd2e"/><circle cx="62" cy="17" r="5.5" fill="#27c93f"/>
+  <text x="390" y="22" text-anchor="middle" class="dim" style="font-size:12px">wifinap</text>
+
+  <text x="170" y="72" class="dim h">LID OPEN</text>
+  <text x="400" y="72" class="y h">LID CLOSED</text>
+  <text x="610" y="72" class="dim h">LID OPEN AGAIN</text>
+  <text x="325" y="72" text-anchor="middle" class="dim s">→</text>
+  <text x="545" y="72" text-anchor="middle" class="dim s">→</text>
+  <line x1="36" y1="92" x2="744" y2="92" stroke="#30363d" stroke-width="1"/>
+
+  <text x="36" y="128" class="fg">Wi-Fi</text>
+  <text x="170" y="128" class="g">on</text>
+  <text x="400" y="128" class="dim">off</text>
+  <text x="610" y="128" class="g">on</text>
+
+  <text x="36" y="168" class="fg">Bluetooth</text>
+  <text x="170" y="168" class="dim">off</text>
+  <text x="400" y="168" class="dim">off</text>
+  <text x="610" y="168" class="dim">off</text>
+
+  <text x="36" y="208" class="fg">Sound</text>
+  <text x="170" y="208" class="g">63%</text>
+  <text x="400" y="208" class="dim">muted</text>
+  <text x="610" y="208" class="g">63%</text>
+
+  <line x1="36" y1="228" x2="744" y2="228" stroke="#30363d" stroke-width="1"/>
+  <text x="36" y="252" class="b s">Bluetooth was off before, because you switched it off. It stays off.</text>
+  <text x="36" y="272" class="dim s">What was on comes back. Nothing else is switched on.</text>
+  <text x="740" y="290" text-anchor="end" class="dim" style="font-size:12px">Drawn, not recorded.</text>
+</svg>
