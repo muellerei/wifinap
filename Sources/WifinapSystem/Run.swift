@@ -13,8 +13,7 @@ public enum Run {
             let lock = try RunLock.acquire(path: Paths.lockFile(in: directory).path) {
                 print("waiting for running instance")
             }
-            // Held until the process ends.
-            withExtendedLifetime(lock) { runForever(directory: directory) }
+            runForever(directory: directory, lock: lock)
         } catch {
             FileHandle.standardError.write(Data("wifinap run: \(error)\n".utf8))
             exit(1)
@@ -22,7 +21,7 @@ public enum Run {
     }
 
     @MainActor
-    private static func runForever(directory: URL) -> Never {
+    private static func runForever(directory: URL, lock: RunLock) -> Never {
         let service = RunService(radios: SystemRadios(), audio: CoreAudioOutputs(), store: StateStore(directory: directory),
                                  environment: .system, log: SystemRunLogger())
         let events = PowerEvents { service.handle($0) }
@@ -38,7 +37,10 @@ public enum Run {
         }
         watcher.start()
         service.start()
-        withExtendedLifetime((service, events, watcher)) { RunLoop.main.run() }
+        // The lock must be named here, after a call that returns: an optimized build drops the
+        // lifetime end of `withExtendedLifetime` around a closure that never returns, and the
+        // lock was released right after start (measured: `status` reported "not running").
+        withExtendedLifetime((service, events, watcher, lock)) { RunLoop.main.run() }
         exit(0)
     }
 }
