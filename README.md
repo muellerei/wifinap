@@ -205,8 +205,7 @@ wifinap has been tried by hand on the setups below and on no others. It most lik
 |---|---|---|---|
 | MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | Lid close and open on battery and with an external display, with and without Bluetooth headphones |
 | MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | After signing the program again: lid close and open; `onlyOnBattery` (on mains nothing is switched, on battery everything goes off and comes back); `pause 30m` and `resume`; a Bluetooth headphone that came back after 13 minutes |
-
-The hand-switch check in clamshell mode is covered by the automated tests only; a hand test on a real Mac is still to do.
+| MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | Clamshell mode with an external display, on mains: Bluetooth switched on and off again with the lid closed (from the command line, `wifinap-probe`) was taken over within 4 seconds and left off when the lid opened; without that, everything came back |
 
 **Would you try it?** macOS 13, 14, 26 and 27, Intel Macs and other MacBooks are the gaps, and every one of them would help. Any report is welcome, and so is a short "works on my Mac". Half-filled is fine. The form asks for the Mac model, the macOS version and the output of `wifinap status`, and takes a minute: [Works on my Mac](https://github.com/muellerei/wifinap/issues/new?template=works-on-my-mac.yml). Thank you!
 
