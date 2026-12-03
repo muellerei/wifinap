@@ -1,15 +1,23 @@
 .DS_Store
 .idea/
-
 # Not in the repository: specs, research, notes, working material
 local/
 .scratch/
 docs/agents/
 GLOSSARY.md
-
 # Agent working instructions: names local paths and habits that have no
 # business in a published repository.
 CLAUDE.md
 .claude/
-
+.omp/
+# Credentials
+.env
+.env.*
+# Build output: SwiftPM, and the folder Xcode writes when it opens Package.swift
 .build/
+.swiftpm/
+# Editors
+.vscode/
+*.swp
+# Logs
+*.log
