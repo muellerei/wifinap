@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to wifinap are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery and with an external display, with and without Bluetooth headphones. macOS 26 and 27 were not tried.
+
+### Added
+
+- Closing the lid mutes every physical sound output, switches Wi-Fi off, then Bluetooth, and writes down what was on before. Opening the lid switches on only what was on, and puts mute state and volume back. Whatever you had switched off yourself stays off. Sound goes first because a Bluetooth headphone that disappears makes the speakers the output, and they have to be muted already.
+- The remembered state goes to `state.json` in `~/Library/Application Support/wifinap` before anything is switched, and survives a crash or a restart. A second lid close without an open in between does not overwrite it (see ADR 0004). Without that, the second close would remember "off" and the lid open would leave everything off.
+- Sleep is never held up: wifinap confirms the system's sleep request as soon as its work is done and after two seconds at the latest, even if Bluetooth does not answer.
+- `wifinap install`, `uninstall [--purge]`, `status` and `config`, and `make install`. `uninstall` restores what is remembered before it removes anything, and never switches anything off.
+- Options `exemptClamshell` and `keepMuted`.
+- `wifinap-probe`, a separate program for checking the adapters on a real Mac. It is built with the package and not installed.
+- Wi-Fi is switched through CoreWLAN on the interface CoreWLAN reports, never through the network service switch (`networksetup -setnetworkserviceenabled`), which switches a network service and not the radio.
+- A `README.md` section on why the Mac still wakes at night, with the ways to reduce it and what was measured.
+
+### Fixed
+
+Found while checking the first build by hand. None of these was ever in a release.
+
+- **Bluetooth did not switch off.** The controller applies a power change asynchronously. Reading the state back right after the call returned the old state, so every switch-off looked like a failure. A short-lived program such as `wifinap-probe` also ended before the change arrived, and Bluetooth stayed on. A switch now polls the state every 50 ms until it matches or the time limit of the attempt ends. Measured on macOS 15.7.3: off takes about 70 to 150 ms, on about 450 to 550 ms.
+- **`status` reported "not running" for a running service.** The single-instance lock was kept alive with `withExtendedLifetime` around a call that never returns. An optimized build drops the end of that lifetime, so the lock was released right after start. A second instance would not have waited either. The lock now sits in a `withExtendedLifetime` around the run loop call. Checked with `lsof`: the service holds `run.lock`.
+- **Wi-Fi, Bluetooth and sound stayed off after opening the lid.** When another program delays sleep, the Mac does not sleep right after the sleep request, and the notification that normally triggers the restore only arrives after the next real sleep and wake. In a test with a battery utility the lid was open for 32 seconds with everything off. The lid-open message of a real wake still reports reduced capabilities (no audio); a lid open with full capabilities means the Mac never slept, and wifinap restores at once in that case.
+- **A restore cut short by sleep could leave everything off for good.** If the system went to sleep while the radios were already marked as restored, wifinap switched them off again without saving, and the next lid open found nothing to restore. The forced switch-off now applies only while the saved state is still active; otherwise the normal close runs and saves first.
+- **Too little time for Wi-Fi in a dark wake.** The short switch-off budget after the sleep request was meant to end when sleep is confirmed. It ended with the next `HasPoweredOn`, which never comes in a dark wake, so a later lid close there gave Wi-Fi 700 ms instead of 2 s.
+- **A Mac that woke dark with the lid closed could switch Wi-Fi on just to switch it off again.** The second restore attempt after two seconds is now skipped when a sleep request arrives in the meantime.
+- **Restoring Wi-Fi had no second try**, while Bluetooth did. A cold start can take a moment, so a restore that does not read back "on" is retried once after two seconds.
+- **`uninstall` always said it had restored the radios**, also when nothing was saved. It now says "nothing saved to restore" in that case.
+- **`wifinap-probe` cut long event names** such as `lidClosed(causesSleep: false)` at a fixed column width.
