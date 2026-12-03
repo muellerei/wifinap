@@ -91,7 +91,7 @@ let start = Date()
     let lid = Lid.read().map { "closed=\($0.closed) causesSleep=\($0.causesSleep)" } ?? "lid=unreadable"
     let caps = Capabilities.read().map { "0x" + String($0, radix: 16) } ?? "unreadable"
     let awake = events.map { String($0.awake) } ?? "-"
-    print("\(String(format: "%7d", ms)) ms  \(text.padding(toLength: 22, withPad: " ", startingAt: 0)) registry[\(lid)] externalDisplays=\(Displays.externalCount()) caps=\(caps) audio=\(Capabilities.audioAvailable()) awake=\(awake)")
+    print("\(String(format: "%7d", ms)) ms  \(text.padding(toLength: max(28, text.count), withPad: " ", startingAt: 0)) registry[\(lid)] externalDisplays=\(Displays.externalCount()) caps=\(caps) audio=\(Capabilities.audioAvailable()) awake=\(awake)")
 }
 
 var powerEvents: PowerEvents!
