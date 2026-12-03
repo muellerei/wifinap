@@ -124,6 +124,19 @@ func tempHome() throws -> URL {
         #expect(runner.calls.last == "/bin/launchctl bootout gui/501/net.muellerei.wifinap")
     }
 
+    /// A damaged file restores nothing, so uninstall must not claim it did.
+    @Test func aDamagedStateFileCountsAsNothingRestored() async throws {
+        let (dir, agent, _) = try setup(nil)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("{not json".utf8).write(to: StateStore(directory: dir).fileURL)
+        let radios = FakeRadios(wifi: false, bluetooth: false)
+        let restored = try await performUninstall(directory: dir, agent: agent, purge: nil, radios: radios, audio: FakeAudio(),
+                                   environment: environment(lidClosed: false), log: RecordingLog(), onWait: {})
+        #expect(!restored)
+        #expect(radios.calls.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: StateStore(directory: dir).fileURL.path))
+    }
+
     @Test func nothingIsSwitchedOffAndAnUnsavedStateStillCleansUp() async throws {
         let (dir, agent, _) = try setup(nil)
         let radios = FakeRadios(wifi: true, bluetooth: false)

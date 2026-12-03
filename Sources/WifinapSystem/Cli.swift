@@ -7,7 +7,8 @@ import WifinapCore
 /// Removes what wifinap switched off and what it installed. Order: unload the service (it ends,
 /// the lock is free), take the lock here, restore through the same action queue as the service
 /// (`decide(.uninstall)`), then remove the LaunchAgent plist and the saved state.
-/// Returns whether a saved state was there to restore from.
+/// Returns whether a readable saved state was there to restore from. A damaged file restores
+/// nothing, so it counts as none.
 @MainActor @discardableResult
 func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?, radios: RadioControl,
                       audio: AudioControl, environment: RunEnvironment, log: RunLogger,
@@ -16,7 +17,7 @@ func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?,
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let lock = try RunLock.acquire(path: Paths.lockFile(in: directory).path, onWait: onWait)
     let store = StateStore(directory: directory)
-    let hadSaved = FileManager.default.fileExists(atPath: store.fileURL.path)
+    let hadSaved = (try? store.read()) != nil
     let service = RunService(radios: radios, audio: audio, store: store, environment: environment, log: log)
     service.startUninstall()
     await service.waitUntilIdle()
@@ -106,7 +107,7 @@ public enum Cli {
                 purge: purge ? SettingsStore(defaults: .standard) : nil,
                 radios: SystemRadios(), audio: CoreAudioOutputs(), environment: .system,
                 log: SystemRunLogger(), onWait: { print("waiting for running instance") })
-            print("uninstalled; " + (restored ? "radios restored from the saved state, LaunchAgent and saved state removed"
+            print("uninstalled; " + (restored ? "restored what was saved, LaunchAgent and saved state removed"
                                               : "nothing saved to restore, LaunchAgent removed")
                   + (purge ? ", settings removed" : ""))
             return 0

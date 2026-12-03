@@ -30,6 +30,6 @@ Found while checking the first build by hand. None of these was ever in a releas
 - **Too little time for Wi-Fi in a dark wake.** The short switch-off budget after the sleep request was meant to end when sleep is confirmed. It ended with the next `HasPoweredOn`, which never comes in a dark wake, so a later lid close there gave Wi-Fi 700 ms instead of 2 s.
 - **A Mac that woke dark with the lid closed could switch Wi-Fi on just to switch it off again.** The second restore attempt after two seconds is now skipped when a sleep request arrives in the meantime.
 - **Restoring Wi-Fi had no second try**, while Bluetooth did. A cold start can take a moment, so a restore that does not read back "on" is retried once after two seconds.
-- **`uninstall` always said it had restored the radios**, also when nothing was saved. It now says "nothing saved to restore" in that case.
+- **`uninstall` always said it had restored the radios**, also when nothing was saved. It now says "nothing saved to restore" in that case, and also when the saved file is damaged and could not be read.
 - **`wifinap-probe` cut long event names** such as `lidClosed(causesSleep: false)` at a fixed column width.
 - **A Bluetooth headphone's hardware address could land in the log.** The log line for a new sound device printed the whole event, including the device UID, and the log is public. The line now names the event only.
