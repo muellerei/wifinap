@@ -7,7 +7,7 @@ Hey, thanks for stopping by. wifinap is a small helper for people who close the 
 - **Tell me it works.** Even a short "works on my setup" helps, most of all on a macOS version other than 15.7.3 (macOS 13, 14, 26 and 27 have not been tried), on an Intel Mac, or with an unusual set of Bluetooth devices and displays.
 - **Share an idea, even a half-baked one.** "It would be nice if…" is a perfectly good start. Tell me what you wanted to do and what got in the way, and we figure out the rest together.
 - **Ask a question.** If the README confused you, that is useful to know: it means the README needs a better sentence.
-- **Report a bug.** Say what you can: your macOS version, the Mac model, what you did with the lid, what `wifinap status` showed and what you expected. A half-filled report is welcome too. The log lines from `wifinap status` are the most useful thing to paste. Please look them over first: they can contain times and device names you may not want to share.
+- **Report a bug.** Say what you can: your macOS version, the Mac model, what you did with the lid, what `wifinap status` showed and what you expected. A half-filled report is welcome too. The log lines from `wifinap status` are the most useful thing to paste. They hold times, process IDs and error codes, and no device names or hardware addresses. Please look them over before you paste them anyway.
 - **Fix a typo or a clumsy sentence.**
 
 If you tried wifinap on your Mac, the "Works on my Mac" issue form asks for the few details that help most: Mac model, macOS version, the output of `wifinap status`, with or without an external monitor, and what worked. Fill in as much as you like. There is a form for bug reports too.
@@ -19,7 +19,7 @@ Open an [issue](https://github.com/muellerei/wifinap/issues) or start a [discuss
 You need a Mac with the Command Line Tools (`xcode-select --install`) and Swift 6. From a clone:
 
 ```bash
-make build     # swift build -c release
+make build     # swift build -c release, then codesign with an ad hoc signature to bind the Info.plist
 make test      # swift test
 ```
 
@@ -42,10 +42,11 @@ swift build -c release
 .build/release/wifinap-probe wifi read               # also: on, off
 .build/release/wifinap-probe bluetooth read          # also: on, off
 .build/release/wifinap-probe bluetooth check         # look the private Bluetooth functions up, call nothing
+.build/release/wifinap-probe bluetooth auth          # read the Bluetooth permission, change nothing
 .build/release/wifinap-probe audio list              # also: mute, restore
 ```
 
-`events`, `bluetooth check` and the `read` and `list` forms only look. `on`, `off`, `mute` and `restore` really switch your radios and sound, so run them at a moment when that suits you. A bug report that says "the probe shows X on my Mac" is a good one.
+`events`, `bluetooth check`, `bluetooth auth` and the `read` and `list` forms only look. `on`, `off`, `mute` and `restore` really switch your radios and sound, so run them at a moment when that suits you. A bug report that says "the probe shows X on my Mac" is a good one.
 
 ## What makes a change easy to merge
 

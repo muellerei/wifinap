@@ -19,7 +19,7 @@ It writes down what was on before it switches anything, so a crash or a restart 
 
 ## Install
 
-Requirements: macOS 13 or later to build, and the Command Line Tools (`xcode-select --install`) with Swift 6. Xcode is not needed. wifinap has been tried by hand on macOS 15.7.3 only, on one MacBook Air with Apple silicon. See [Tested on](#tested-on) and [Limits](#limits).
+Requirements: the Command Line Tools (`xcode-select --install`) with Swift 6. Xcode is not needed. wifinap targets macOS 13 or later. CI builds and tests it on macOS 15 and 26, and it has been tried by hand on macOS 15.7.3 only, on one MacBook Air with Apple silicon. macOS 13 and 14 have not been tried. See [Tested on](#tested-on) and [Limits](#limits).
 
 ```bash
 git clone https://github.com/muellerei/wifinap.git
@@ -41,7 +41,7 @@ Running `make install` again updates the program. The new file goes in next to t
 wifinap status
 ```
 
-`service: running` means the LaunchAgent is loaded and the service holds its lock. To see it work, close the lid, wait a moment, open it and run `wifinap status` again. The last lines are the log entries of the past 24 hours. This is a real run, shortened: the full output also has an `event …` line per event and a `saved state: …` line at each close.
+`service: running` means a wifinap service holds its lock: normally the one the LaunchAgent started, but a `wifinap run` you started by hand counts too. To see it work, close the lid, wait a moment, open it and run `wifinap status` again. The last lines are the log entries of the past 24 hours. This is a real run, shortened: the full output also has an `event …` line per event and a `saved state: …` line at each close.
 
 ```text
 $ wifinap status
@@ -78,7 +78,7 @@ wifinap also mutes every physical output when the lid closes, so the Mac makes n
 - **Quiet in a wake with the lid closed.** Maintenance wakes and notification wakes switch nothing on.
 - **The memory goes to disk first.** The remembered state is written before anything is switched, and it survives a crash and a restart. A second lid close without an open in between does not overwrite it.
 - **Leaves the radios alone when you ask.** `onlyOnBattery` skips the switch-off on mains power, and `wifinap pause` skips it for a while. Neither ever stops the restore.
-- **Never holds up sleep.** wifinap confirms the system's sleep request within two seconds, even if Bluetooth does not answer.
+- **Never holds up sleep.** wifinap confirms the system's sleep request within two seconds, even if Bluetooth does not answer. Calls that can block (radios, files, sound) run with a time limit on helper threads; short registry and settings reads run directly.
 - **Reads every radio back.** Each switch is checked and the result goes to the system log, so `wifinap status` can show what happened.
 - **No administrator rights, no network connections, no packages to install.** See [What it can reach](#what-it-can-reach).
 - **Built and tested in CI on macOS 15 (Apple silicon and Intel) and macOS 26** on every push, including a check that the private Bluetooth function is still present and that the signature binds the `Info.plist`. What has been tried by hand on a real Mac is listed under [Tested on](#tested-on).
@@ -92,7 +92,7 @@ When the lid closes, in this order:
 3. It switches Wi-Fi off, then Bluetooth.
 4. It reads each radio back and writes the result to the system log.
 
-When the lid opens, it switches on only what was on before, and puts the mute state and volume of each output back. It never switches anything off while restoring. macOS reconnects to your network and to your Bluetooth devices by itself; wifinap does not store network names or device lists.
+When the lid opens, it switches on only what was on before, and puts the mute state and volume of each output back. It never switches anything off while restoring. macOS reconnects to your network and to your Bluetooth devices by itself; wifinap stores no network names and no list of paired devices.
 
 With the lid closed and the Mac awake (clamshell), switching Wi-Fi or Bluetooth on by hand wins: wifinap notices within about 10 seconds, remembers the radio as taken over, and does not switch it on again when the lid opens. It only counts a radio as taken over after it has read "off" since the lid closed, so a switch-off that failed is not mistaken for your doing.
 
@@ -132,13 +132,17 @@ An unknown option name or a value other than `true` or `false` prints a message 
 
 `wifinap pause [30m|2h|1d]` leaves the radios alone for that long, or until `wifinap resume` when you give no duration. A duration is a whole number from 1 to 9999 followed by `m`, `h` or `d`; anything else prints a message on stderr and exits with code 2, and nothing is written. Restoring on wake and `wifinap uninstall` always run, so a pause never leaves the radios off after you open the lid. `wifinap status` shows `paused: no`, `until <time>` or `until resume`. A pause that ran out needs no clean-up: `status` reads `paused: no`. `wifinap pause` and `wifinap resume` print what they did (`paused until <time>`, `paused until resume`, `resumed`).
 
+## Commands
+
+`wifinap` with no command, or with one it does not know, prints the list of commands on stderr and exits with code 2. `install`, `status` and `resume` take no arguments: given one, they print `wifinap <command>: takes no arguments` on stderr and exit with code 2.
+
 ## Status
 
 `wifinap status` prints one `key: value` line per item, an empty line, then the last ten log lines of the past 24 hours. It exits with 0 even when the service is not running.
 
 | Line | Values |
 |---|---|
-| `service` | `running` or `not running` |
+| `service` | `running` (a service holds the lock, also one started by hand with `wifinap run`) or `not running` |
 | `lid` | `open`, `closed` or `unknown` |
 | `wifi`, `bluetooth` | `on`, `off`, `missing` (no module, or no control function) or `unreadable`; see the notes below for what can follow in brackets |
 | `saved` | `none`; `active since <time>, open audio entries: <n>` while the lid is closed; `inactive since <time>, …` after a restore while sound entries are still waiting (entries that expire after ten minutes stay until the next lid close); `unreadable (…)` for a damaged file |
@@ -149,9 +153,11 @@ When Bluetooth reads `missing`, the line says why. `bluetooth: missing (control 
 
 When macOS has refused wifinap access to Bluetooth, the line reads `bluetooth: not authorized (denied)` (or `restricted`), followed by the place to allow it: System Settings > Privacy & Security > Bluetooth. wifinap then leaves Bluetooth alone; Wi-Fi and sound are still switched.
 
-The `wifi` line carries a note in brackets in two cases. `wifi: on (switching needs an administrator password)` means a system policy asks for an administrator password to switch Wi-Fi, so wifinap cannot switch it. `wifi: off (last switch failed: <domain> <code>)` names the error of the newest failed Wi-Fi switch in the log of the past 24 hours. Both notes can appear together.
+The `wifi` line carries a note in brackets in two cases. `wifi: on (switching needs an administrator password)` means a system policy asks for an administrator password to switch Wi-Fi, so wifinap cannot switch it. `wifi: off (last switch failed: <domain> <code>)` names the error of the last Wi-Fi switch attempt in the log of the past 24 hours, if that attempt failed. A later attempt that worked clears it. Both notes can appear together.
 
 All times in `status` are in your local time with the offset, for example `2026-11-30T01:53:20+0100`. This holds for `saved:` and `paused:`; the log lines keep the format of `log show`.
+
+If the log of the past 24 hours holds no line of wifinap, the log part reads `(no protocol lines in the last 24 hours)`.
 
 The log lines come from `/usr/bin/log show` for the subsystem `net.muellerei.wifinap`. If your account is not allowed to read them, `status` shows everything else and prints the command to run with `sudo`. The same lines are available by hand:
 
@@ -173,7 +179,7 @@ The program file stays where `make install` put it; delete it from the `bin` fol
 
 - **Network:** nothing. The program has no network code and opens no connection.
 - **Rights:** it runs as you, in your login session, and needs no administrator rights.
-- **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. It holds no network names and no list of Bluetooth devices.
+- **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. For a Bluetooth output that device ID is the hardware address of the device, and the file stays on your Mac. It holds no network names and no list of paired devices. An entry is done once its sound is put back, and the file goes when the last open entry is done. An entry that is not put back within ten minutes of the restore expires and stays in the file until the next lid close replaces it.
 - **Log:** the system log, subsystem `net.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
 - **Programs it starts:** `/bin/launchctl` on install and uninstall, `/usr/bin/log` for `wifinap status`.
 - **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). With `onlyOnBattery` it reads the power source, and every 10 seconds in clamshell mode it reads the state of the radios. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
@@ -193,7 +199,7 @@ The program file stays where `make install` put it; delete it from the `bin` fol
 
 ## Tested on
 
-wifinap has been tried by hand on the setups below and on no others. It most likely runs on other macOS versions and Macs too: it builds from macOS 13, and CI builds and tests it on macOS 15 (Apple silicon and Intel) and macOS 26. A CI run catches compile and test errors, not hardware faults, so "most likely" is as far as I can go.
+wifinap has been tried by hand on the setups below and on no others. It most likely runs on other macOS versions and Macs too: it targets macOS 13 or later, and CI builds and tests it on macOS 15 (Apple silicon and Intel) and macOS 26. macOS 13 and 14 have not been built or run. A CI run catches compile and test errors, not hardware faults, so "most likely" is as far as I can go.
 
 | Mac | macOS | Date | What was tried |
 |---|---|---|---|
@@ -216,16 +222,16 @@ Ways to reduce the wakes, from reading the system, the man page and third-party 
 | Override of the `CoreSmartPowerNap` feature flag | Stopped the hourly `CSPNEvaluation` wakes here (see below). Others report the same on Sonoma 14 and macOS 26.1. | Needs root and a restart. Not documented or supported by Apple; an update may undo it. Side effects are unknown. | Delete the override file, restart |
 | `pmset -a tcpkeepalive 0` | Others report it stops the two-hourly wakes of `mDNSResponder`. Probably no effect on the hourly ones (reports on Sonoma and macOS 26.1 saw them continue). Not tried here. | Needs root. May hurt Find My and connections kept alive in sleep. Not documented by Apple. | `pmset -a tcpkeepalive 1` |
 | `pmset -a hibernatemode 25` | The kernel source shows it forces hibernation at every sleep on Apple silicon. Nobody has confirmed fewer wakes. Not tried here. | Needs root. Slower close and open, a memory image written at every sleep. | `pmset -a hibernatemode 3` |
-| Location Services off (main switch) | Did not stop the hourly wakes here (see below). | Find My, Siri suggestions and every app that uses location stop working. Cannot be scheduled, only switched by hand. | Switch it back on; per-app permissions are kept |
+| Location Services off (main switch) | Effect on the wakes not measured yet (see below). | Find My, Siri suggestions and every app that uses location stop working. Cannot be scheduled, only switched by hand. | Switch it back on; per-app permissions are kept |
 | Time Machine automatic backups off, Contacts sync off | Less work in each wake, same number of wakes. Not tried here. | No automatic backups, no contacts sync | Switch them back on |
 
 `powernap` and `womp` ("Wake for network access") were already `0` on this Mac and the wakes went on, so they do not help.
 
 To set the feature flag override, copy `/System/Library/FeatureFlags/Domain/powerd.plist` to `/Library/Preferences/FeatureFlags/Domain/powerd.plist` (owner `root:wheel`, mode `0644`), change `Enabled` under `CoreSmartPowerNap` to `false`, and restart. To take it back, delete that file and restart. This was tried on macOS 15.7.3 only.
 
-**Result on this Mac (macOS 15.7.3, as of 3 December 2026).** `CSPNEvaluation` requests by `powerd` stopped once the override was set: 43 in the seven days before, none since. The hourly dark wakes did not stop. They come from the Always-On Processor (`AOP.OutboxNotEmpty spu_queue_overflow_ep40`) about every 65 minutes. Behind endpoint 40 sits a sensor device named `cma`, read by `locationd`, and in the wake `locationd` empties its motion data buffer. That a full buffer is what triggers the wake is a guess. Turning Location Services off for a night did not stop these wakes: `locationd` kept the sensor device open and the `ep40` wakes went on.
+**Result on this Mac (macOS 15.7.3, as of 3 December 2026).** `CSPNEvaluation` requests by `powerd` stopped once the override was set: 43 in the seven days before, none since. The hourly dark wakes did not stop. They come from the Always-On Processor (`AOP.OutboxNotEmpty spu_queue_overflow_ep40`) about every 65 minutes. Behind endpoint 40 sits a sensor device named `cma`, read by `locationd`, and in the wake `locationd` empties its motion data buffer. That a full buffer is what triggers the wake is a guess. Whether turning Location Services off stops these wakes has not been measured yet. A quick check with the switch off showed that `locationd` still held the sensor device open, which speaks against it but does not rule it out; a night test is still to be evaluated.
 
-No known switch (Power Nap, the flag, Location Services) stops these wakes. wifinap does not either, but it makes sure Wi-Fi and Bluetooth are off while they happen.
+No known switch (Power Nap, the flag) stops these wakes. wifinap does not either, but it makes sure Wi-Fi and Bluetooth are off while they happen.
 
 ## How it works
 
