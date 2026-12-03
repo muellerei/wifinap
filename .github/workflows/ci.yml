@@ -7,11 +7,12 @@ on:
 jobs:
   test:
     # Pinned images, not the floating latest label: an image change must not alter the build unnoticed.
-    # A newer macOS joins as its own row once GitHub offers it.
+    # A newer macOS joins as its own row once GitHub offers it. The Intel row only
+    # proves the package builds and the tests pass there; it cannot catch hardware faults.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

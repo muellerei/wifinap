@@ -10,6 +10,8 @@ Hey, thanks for stopping by. wifinap is a small helper for people who close the 
 - **Report a bug.** Say what you can: your macOS version, the Mac model, what you did with the lid, what `wifinap status` showed and what you expected. A half-filled report is welcome too. The log lines from `wifinap status` are the most useful thing to paste. Please look them over first: they can contain times and device names you may not want to share.
 - **Fix a typo or a clumsy sentence.**
 
+If you tried wifinap on your Mac, the "Works on my Mac" issue form asks for the few details that help most: Mac model, macOS version, the output of `wifinap status`, with or without an external monitor, and what worked. Fill in as much as you like. There is a form for bug reports too.
+
 Open an [issue](https://github.com/muellerei/wifinap/issues) or start a [discussion](https://github.com/muellerei/wifinap/discussions), whichever feels natural. No need to pick the right place, I'll move it if it fits better elsewhere, and no need to ask first. Write in whatever language suits you. The repository is in English, so English is a plus where you can.
 
 ## Build and check

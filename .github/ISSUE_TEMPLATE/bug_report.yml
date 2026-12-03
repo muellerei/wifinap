@@ -1,0 +1,45 @@
+name: Something looks off
+description: Tell me what happened and what you expected. A half-filled report is welcome.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling me! Fill in what you can, a half-filled report is just fine.
+  - type: input
+    id: model
+    attributes:
+      label: Mac model
+      description: "Run `sysctl -n hw.model` in Terminal and paste the result."
+      placeholder: "for example MacBookPro18,3"
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: "Run `sw_vers -productVersion` in Terminal and paste the result."
+      placeholder: "for example 15.7.3"
+  - type: dropdown
+    id: monitor
+    attributes:
+      label: External monitor
+      description: Was an external monitor connected when it happened?
+      options:
+        - Without an external monitor
+        - With an external monitor
+        - Not sure
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `wifinap status`
+      description: |
+        Paste what `wifinap status` printed. It should not contain anything private, but please look it over before you paste it.
+      render: text
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What did you do with the lid, and what did you see?
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected

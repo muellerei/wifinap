@@ -1,0 +1,49 @@
+name: Works on my Mac
+description: Tell me how wifinap did on your Mac. "It works" is a great report, and so is "it half works".
+title: "Works on my Mac: "
+labels: ["tested-on"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying wifinap and telling me! Fill in what you can, a half-filled report is just fine.
+        Every Mac and every macOS version I don't have is a gift, so a short "works here" helps a lot.
+  - type: input
+    id: model
+    attributes:
+      label: Mac model
+      description: "Run `sysctl -n hw.model` in Terminal and paste the result."
+      placeholder: "for example MacBookPro18,3"
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: "Run `sw_vers -productVersion` in Terminal and paste the result."
+      placeholder: "for example 15.7.3"
+  - type: dropdown
+    id: monitor
+    attributes:
+      label: External monitor
+      description: Did you close the lid with or without an external monitor connected?
+      options:
+        - Without an external monitor
+        - With an external monitor
+        - Both
+        - Not tried
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `wifinap status`
+      description: |
+        Paste what `wifinap status` printed. It should not contain anything private, but please look it over before you paste it.
+      render: text
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked
+      description: "For example Wi-Fi off and back on, Bluetooth, sound, closing the lid, waking up. Anything that did not work as you hoped is welcome here too."
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Ideas, questions, odd devices, whatever comes to mind.
