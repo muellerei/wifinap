@@ -8,10 +8,10 @@ How wifinap decides what to switch, and what it keeps on disk. The reasons for t
 |---|---|
 | `WifinapCore` | Plain values and functions, no system calls: the events, `decide`, the saved state, the option names, the text of `status`. This is where the tests live that need no Mac to do anything. |
 | `WifinapSystem` | The adapters (lid, displays, power notifications, Wi-Fi, Bluetooth, sound, log, lock file, LaunchAgent) and `RunService`, which feeds events to `decide` and carries out the actions. |
-| `wifinap` | The command line: `run`, `install`, `uninstall`, `status`, `config`. |
+| `wifinap` | The command line: `run`, `install`, `uninstall`, `status`, `config`, `pause`, `resume`. |
 | `wifinap-probe` | A program for checking the adapters on a real Mac. Built, never installed. |
 
-For every event, `RunService` reads the current situation from the system, asks `decide` for a list of actions, and runs them one after another on a queue. Events that arrive meanwhile wait their turn. Every call that can block (radios, files, sound) runs on a helper thread with a time limit, so the thread that receives the power notifications never waits.
+For every event, `RunService` reads the current situation from the system, asks `decide` for a list of actions, and runs them one after another on a queue. Events that arrive meanwhile wait their turn. The queue also carries work that is not a power event: the periodic check for a radio switched on by hand (see [Hand switching](#hand-switching)). Every call that can block (radios, files, sound) runs on a helper thread with a time limit, so the thread that receives the power notifications never waits.
 
 ## What `decide` sees
 
@@ -22,24 +22,28 @@ For every event, `RunService` reads the current situation from the system, asks 
 | awake | `true` at start. `false` after `WillSleep`, `true` again at `HasPoweredOn` |
 | audio available | Bit `0x4` of `System Capabilities` of `IOPMrootDomain`. Measured on macOS 15.7.3: 9 in a dark wake and in the lid-open message of a real wake, 15 when fully awake. If the value cannot be read, audio counts as available. |
 | external displays | Online displays that are not built in. With a display and the lid closed, the built-in one is absent from the list. |
-| options | `exemptClamshell` and `keepMuted`, read anew at every event |
+| power source | `IOPSGetProvidingPowerSourceType`; mains means `kIOPMACPowerKey`, unreadable counts as battery. Read only with `onlyOnBattery`. |
+| options | `exemptClamshell`, `keepMuted` and `onlyOnBattery`, read anew at every event |
+| pause | `pausedUntil` in the defaults, read at every event and compared with the clock. A pause is active until its date, or until `resume`. |
 | saved state | The copy in memory, which leads; the file follows it |
 | current radios and sound | Read only when a close needs them (and, for sound, when open sound entries exist) |
+| Bluetooth permission | `CBManager.authorization`, read before each Bluetooth switch, not an input of `decide`: `denied` and `restricted` skip the switch (log `bluetooth not authorized: <value>, off skipped`), every other value, also `notDetermined`, switches. Also read once at start and logged (`bluetooth authorization: <value>`). |
 
 ## Events
 
 | Event | Source | Decision |
 |---|---|---|
-| lid closed | Interest notification of `IOPMrootDomain`, message `0xe0034100`, bit 0 set; bit 1 is `causesSleep` | Held back for 300 ms. If the lid opens in that time, or `WillSleep` arrives, the held message is dropped. Then: an active saved state means nothing happens (a repeated message). `exemptClamshell` with an external display and `causesSleep` false means nothing happens. Otherwise: close. |
+| lid closed | Interest notification of `IOPMrootDomain`, message `0xe0034100`, bit 0 set; bit 1 is `causesSleep` | Held back for 300 ms. If the lid opens in that time, or `WillSleep` arrives, the held message is dropped. Then: an active saved state means nothing happens (a repeated message). So does `onlyOnBattery` on mains power, and so does an active pause. `exemptClamshell` with an external display and `causesSleep` false means nothing happens. Otherwise: close. |
 | `CanSystemSleep` (`0xe0000270`) | `IORegisterForSystemPower` | Acknowledged at once. Nothing else. |
-| `WillSleep` (`0xe0000280`) | `IORegisterForSystemPower` | Sets awake to false. Lid closed per the registry and no active saved state: close, also with `exemptClamshell` (the Mac sleeps anyway, and this catches a missed lid message). Lid open: nothing. The system is told it may sleep as soon as the queue is empty, and after 2 s at the latest. |
+| `WillSleep` (`0xe0000280`) | `IORegisterForSystemPower` | Sets awake to false and stops the hand-switch check. Lid closed per the registry and no active saved state: close, also with `exemptClamshell` (the Mac sleeps anyway, and this catches a missed lid message). With `onlyOnBattery` on mains power, or during a pause, nothing: so after the adapter is pulled with the lid closed, this is where the close happens. Lid open: nothing. The system is told it may sleep as soon as the queue is empty, and after 2 s at the latest. |
 | lid opened | Same notification, bit 0 clear | Restore if awake is true, or if audio is available (full capabilities mean the Mac never went to sleep). Otherwise nothing: in a real wake the message comes before the Mac is up (reduced capabilities, no audio), and `HasPoweredOn` follows. |
 | `HasPoweredOn` (`0xe0000300`) | `IORegisterForSystemPower` | Sets awake to true. Lid open per the registry: restore. Lid closed (dark wake, or a full wake by notification): nothing. Not acknowledged; no acknowledgement is needed. |
-| started | `wifinap run` begins | Takes the single-instance lock, reads Bluetooth once to get past its cold start, then: lid closed gives the same check as for a lid close, using `causesSleep` from the registry; lid open gives restore. |
+| started | `wifinap run` begins | Takes the single-instance lock, reads Bluetooth once to get past its cold start (and reads and logs the Bluetooth permission), then: lid closed gives the same check as for a lid close (so `onlyOnBattery` and a pause apply), using `causesSleep` from the registry; lid open gives restore. |
 | sound output added | CoreAudio device list | Only without an active saved state. The device has an open sound entry: put its sound back, and delete the state if nothing is left open. |
-| uninstall | `wifinap uninstall` | Restores everything remembered, regardless of the lid, and deletes the state. Switches nothing off. |
+| uninstall | `wifinap uninstall` | Restores everything remembered, regardless of the lid and of a pause, and deletes the state. Switches nothing off. |
+| hand-switch check | A timer inside the service, see [Hand switching](#hand-switching) | Reads both radios and may mark one as taken over. No other event. |
 
-"Restore" does nothing without an active saved state.
+"Restore" does nothing without an active saved state. Every restore path ignores `onlyOnBattery` and a pause: they only keep the close from happening.
 
 ## Close
 
@@ -70,6 +74,18 @@ If `WillSleep` arrives while a restore runs, the rest of it is dropped ("restore
 
 The sleep is not held up for this. If a Bluetooth call of the restore is still running when the 2 s acknowledge timer fires, the Mac goes to sleep with the radios as they are, and the switch-off runs when the process gets time again, in the next wake. Bluetooth usually answers in about half a second, so this needs a Bluetooth call that hangs.
 
+## Hand switching
+
+In clamshell mode (lid closed, Mac awake) the user can switch a radio on by hand. Without a rule, the saved state still says `wasOn: true` for it. A radio the user switched on and later off again by hand would come back on at the restore.
+
+- **When it runs.** Only while the Mac is awake, the lid is closed and the saved state is active. `WillSleep`, a restore and the end of the active state stop it. Asleep nothing runs, so it never wakes the Mac.
+- **How often.** The first check comes 10 s after the close has finished, because a radio that wifinap just switched off can still read "on" for a moment. After that, every 10 s.
+- **How.** Each check is a piece of work on the same queue as the events, so it never runs beside a close or a restore. It checks the conditions again, because it may have waited behind an event that changed them, and re-checks `awake` after the read.
+- **The rule.** A radio counts as taken over when it reads "on", the saved state says `wasOn: true`, and it has read "off" since the close (`takeOver` in `WifinapCore`). The second part rules out a radio that still reads "on" because wifinap's own switch-off failed or was skipped. Only a clear "on" counts; "unreadable" and "missing" change nothing.
+- **What is remembered.** Which radios were seen off lives in memory only (a read-back of "off" after wifinap's own switch-off, or an earlier check). A close resets it. After a restart of the service it is empty and fills again at the first check that reads "off".
+- **The result.** The taken-over radio gets `wasOn: false`, the saved state is written, and the log says `wifi taken over by hand` or `bluetooth taken over by hand`. The restore then leaves that radio alone. A later `WillSleep` does not switch it off again: the state is still active, so `decide` returns nothing.
+- **Not caught.** A radio switched on and off again between two checks.
+
 ## Time limits
 
 | Call | Limit |
@@ -79,6 +95,7 @@ The sleep is not held up for this. If a Bluetooth call of the restore is still r
 | Wi-Fi off after `WillSleep` has arrived | 700 ms (2 s without a `WillSleep`) |
 | Bluetooth off after `WillSleep` | 2 s minus 100 ms minus the time since the notification, but at least 900 ms (2 s without a `WillSleep`) |
 | Acknowledging `WillSleep` | 2 s, from a timer of its own |
+| Hand-switch check | every 10 s, first check 10 s after the close has finished. The read uses the limits of a radio read. |
 
 A call that runs over is logged and the next action goes ahead; the call finishes on its helper thread and a late result is logged. Bluetooth calls share one serial queue, so a hanging "off" ends before a later "on" starts.
 
@@ -123,13 +140,16 @@ A file that is not valid JSON, or has another `version` than 1, is logged as an 
 
 ## Options
 
-Kept in the defaults domain `net.muellerei.wifinap` (the bundle identifier of the embedded `Info.plist`), unset keys read as `false`, read anew at every event.
+Kept in the defaults domain `net.muellerei.wifinap` (the bundle identifier of the embedded `Info.plist`), unset keys read as `false`, read anew at every event. `wifinap config` sets only the true/false keys; the pause has its own commands.
 
 | Key | Effect in `decide` |
 |---|---|
 | `exemptClamshell` | A lid close with an external display and `causesSleep` false switches nothing. `WillSleep` with the lid closed still closes. |
 | `keepMuted` | No sound values are remembered or restored. Closing still mutes. |
+| `onlyOnBattery` | On mains power, a lid close, `WillSleep` and a start with the lid closed switch nothing. Restoring does not depend on the power source. |
+
+The pause is the date `pausedUntil` in the same domain, compared with the clock at each event; there is no timer. A pause without a duration stores a date far in the future and ends with `wifinap resume`. While a pause is active, closing the lid, `WillSleep` and a start with the lid closed switch nothing off. Every restore path and `uninstall` ignore it. An expired pause is not cleaned up; `status` reads `paused: no`. `uninstall --purge` removes `pausedUntil` together with the options.
 
 ## Log
 
-The service writes with `os.Logger` under the subsystem `net.muellerei.wifinap`. State changes are `notice`, failures are `error`, because the system does not keep lower levels. Values, times and error codes are public in the log. A line is cut at 256 bytes, the system's limit for dynamic content. `wifinap status` reads the last 24 hours with `/usr/bin/log show`.
+The service writes with `os.Logger` under the subsystem `net.muellerei.wifinap`. State changes are `notice`, failures are `error`, because the system does not keep lower levels. Values, times and error codes are public in the log. A line is cut at 256 bytes, the system's limit for dynamic content. `wifinap status` reads the last 24 hours with `/usr/bin/log show`; it also looks there for the newest failed Wi-Fi switch, which can lie before the printed tail. Times in `status` are local time with the offset.

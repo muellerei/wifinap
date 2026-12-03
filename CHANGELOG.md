@@ -4,7 +4,7 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery and with an external display, with and without Bluetooth headphones. macOS 26 and 27 were not tried.
+First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery and with an external display, with and without Bluetooth headphones. macOS 13, 14, 26 and 27 and Intel Macs were not tried.
 
 ### Added
 
@@ -18,6 +18,17 @@ First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery an
 - CI on pinned `macos-15` and `macos-26` images. It builds in release mode, runs the tests, checks that the embedded `Info.plist` is in `wifinap` and not in `wifinap-probe`, and that the Bluetooth functions can be found.
 - Wi-Fi is switched through CoreWLAN on the interface CoreWLAN reports, never through the network service switch (`networksetup -setnetworkserviceenabled`), which switches a network service and not the radio.
 - A `README.md` section on why the Mac still wakes at night, with the ways to reduce it and what was measured.
+- Option `onlyOnBattery`: on mains power, a lid close, `WillSleep` and a start with the lid closed switch nothing. Restoring does not depend on the power source. If the adapter is pulled with the lid closed and the Mac then sleeps, `WillSleep` closes as usual. A power source that cannot be read counts as battery.
+- `wifinap pause [30m|2h|1d]` and `wifinap resume`. A pause is the date `pausedUntil` in the defaults, compared with the clock at each event; there is no timer. Without a duration it lasts until `resume`. While it is active a close switches nothing off; every restore and `uninstall` ignore it, so a pause never leaves the radios off after the lid opens. `status` shows `paused: no`, `until <time>` or `until resume`, and `uninstall --purge` removes it. An invalid duration prints a message and exits with code 2.
+- Hand switching in clamshell mode: with the lid closed and the Mac awake, a radio you switch on by hand is noticed within about 10 seconds and left alone at the restore (`wifi taken over by hand` in the log). The check runs only while awake, so it never wakes the Mac. A radio switched on and off again within one 10-second check goes unnoticed.
+- `status` shows when the Bluetooth permission is refused (`bluetooth: not authorized (denied)`, with the place in System Settings), and why Wi-Fi switching may not work: `switching needs an administrator password` when a system policy asks for one, and `last switch failed: <domain> <code>` from the log of the past 24 hours. Before this, only the log had the error code.
+- `README.md` section "Tested on", with what has been tried by hand and an invitation to report other Macs, and issue forms for "Works on my Mac" and bug reports. CI also builds and tests on an Intel runner (`macos-15-intel`); that row catches compile and test errors, not hardware faults.
+- The service reads the Bluetooth permission before each Bluetooth switch. Only `denied` and `restricted` skip the switch (log `bluetooth not authorized`); Wi-Fi and sound go on. `notDetermined` still switches, because on macOS 15.7.3 the private function works without a grant. See the addendum to ADR 0002.
+
+### Changed
+
+- `make build` signs the program again with an ad hoc signature, and CI checks that the signature binds the `Info.plist`. Every new build is a new program to macOS, because an ad hoc signature names the code hash only; if macOS asks for the Bluetooth permission again after an update, give it again.
+- Times in `status` (`saved:`, `paused:`) were UTC (`...Z`) and are now local time with the offset, for example `2026-11-30T01:53:20+0100`. The date format style used for them defaults to GMT.
 
 ### Fixed
 
@@ -33,3 +44,5 @@ Found while checking the first build by hand. None of these was ever in a releas
 - **`uninstall` always said it had restored the radios**, also when nothing was saved. It now says "nothing saved to restore" in that case, and also when the saved file is damaged and could not be read.
 - **`wifinap-probe` cut long event names** such as `lidClosed(causesSleep: false)` at a fixed column width.
 - **A Bluetooth headphone's hardware address could land in the log.** The log line for a new sound device printed the whole event, including the device UID, and the log is public. The line now names the event only.
+- **The embedded `Info.plist` was not bound to the program.** The linker only embeds the file, so `codesign -dvv` showed `Info.plist=not bound` and the Bluetooth usage text, the safeguard for macOS 26, was not tied to the signature. Signing again with `codesign --force -s -` binds it. `make build` does this now, and CI fails on an unbound plist.
+- **A failed switch-off could be mistaken for a radio you took over.** The first hand-switch check read a radio as "on" and marked it taken over, also when wifinap's own switch-off had failed or been skipped, so the restore left it alone and the log claimed a hand switch that never happened. A radio now counts as taken over only after it read "off" since the lid closed.

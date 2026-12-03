@@ -4,7 +4,7 @@ Hey, thanks for stopping by. wifinap is a small helper for people who close the 
 
 ## Ways to help, no code needed
 
-- **Tell me it works.** Even a short "works on my setup" helps, most of all on a macOS version other than 15.7.3 (macOS 26 and 27 have not been tried), on an Intel Mac, or with an unusual set of Bluetooth devices and displays.
+- **Tell me it works.** Even a short "works on my setup" helps, most of all on a macOS version other than 15.7.3 (macOS 13, 14, 26 and 27 have not been tried), on an Intel Mac, or with an unusual set of Bluetooth devices and displays.
 - **Share an idea, even a half-baked one.** "It would be nice if…" is a perfectly good start. Tell me what you wanted to do and what got in the way, and we figure out the rest together.
 - **Ask a question.** If the README confused you, that is useful to know: it means the README needs a better sentence.
 - **Report a bug.** Say what you can: your macOS version, the Mac model, what you did with the lid, what `wifinap status` showed and what you expected. A half-filled report is welcome too. The log lines from `wifinap status` are the most useful thing to paste. Please look them over first: they can contain times and device names you may not want to share.

@@ -31,3 +31,16 @@ An `Info.plist` is embedded in the executable (`-sectcreate __TEXT __info_plist`
 - The linker flag is passed through `unsafeFlags`, which stops another package from depending on this one. There is no library use for it.
 - macOS may report a new background item when the LaunchAgent loads for the first time.
 - On Apple silicon the kernel ends a process whose program file is overwritten in place. `make install` copies to a new file and renames it over the old one.
+
+## Addendum, 3 December 2026: the plist was not bound, and the permission is read
+
+**The embedded `Info.plist` was not bound to the program.** The linker only embeds the file. `codesign -dvv` on a fresh build showed `Info.plist=not bound`, so the safeguard described above did less than this ADR said. Signing the program again with an ad hoc signature (`codesign --force -s -`) binds it: `codesign -dvv` then shows `Info.plist entries=` and `Identifier=net.muellerei.wifinap`. `make build` does this after `swift build -c release`, and CI fails if the line `Info.plist entries=` is missing or `Info.plist=not bound` is present.
+
+- **Consequence:** an ad hoc signature gives the program the designated requirement `cdhash`, the hash of the code. Every new build is a different program to macOS, so a permission granted to one build does not carry over to the next. If macOS asks again after an update, the permission has to be given again.
+- **Alternative: leave the program with the linker's own signature.** Rejected: the plist stays unbound, which is the case the safeguard was meant to cover.
+- **Alternative: a Developer ID signature.** Rejected for the same reason as the app bundle above: it needs an Apple developer account, and wifinap is built from source.
+
+**The Bluetooth permission is read, and only a refusal stops the switch.** Before every Bluetooth switch the service reads `CBManager.authorization`. It is a class property, so it creates no manager and opens no window. `denied` and `restricted` skip the Bluetooth switch (Wi-Fi and sound go on), the log says `bluetooth not authorized`, and `wifinap status` shows `bluetooth: not authorized (<value>)` with the place in System Settings. Read from a terminal on macOS 15.7.3 the value was `allowedAlways`.
+
+- **Alternative: switch only on `allowedAlways`.** Rejected: on macOS 15.7.3 the private function switches Bluetooth without any grant, so a `notDetermined` value would keep wifinap from switching Bluetooth on a Mac where it works.
+- **Still open:** what macOS 26 does with the embedded and bound plist is not measured. Only a Mac running macOS 26 can show it.

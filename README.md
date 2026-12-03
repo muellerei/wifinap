@@ -14,12 +14,12 @@ Close the lid of your MacBook and wifinap switches Wi-Fi and Bluetooth off and m
 It writes down what was on before it switches anything, so a crash or a restart does not lose it. It also works in clamshell mode, with the lid closed and an external display attached, where the Mac stays awake; an option leaves that case alone. When the Mac wakes with the lid closed, for maintenance or because of a notification, it switches nothing on. It runs as a small background service in your user session. You do not operate it; `wifinap status` shows what it did.
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#why">Why</a> · <a href="#what-makes-it-different">What makes it different</a> · <a href="#what-it-does">What it does</a> · <a href="#options">Options</a> · <a href="#what-it-can-reach">What it can reach</a> · <a href="#limits">Limits</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="#install">Install</a> · <a href="#why">Why</a> · <a href="#what-makes-it-different">What makes it different</a> · <a href="#what-it-does">What it does</a> · <a href="#options">Options</a> · <a href="#what-it-can-reach">What it can reach</a> · <a href="#limits">Limits</a> · <a href="#tested-on">Tested on</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 ## Install
 
-Requirements: macOS 13 or later to build, and the Command Line Tools (`xcode-select --install`) with Swift 6. Xcode is not needed. Only macOS 15.7.3 has been tried by hand, on one MacBook Air with Apple silicon. See [Limits](#limits).
+Requirements: macOS 13 or later to build, and the Command Line Tools (`xcode-select --install`) with Swift 6. Xcode is not needed. wifinap has been tried by hand on macOS 15.7.3 only, on one MacBook Air with Apple silicon. See [Tested on](#tested-on) and [Limits](#limits).
 
 ```bash
 git clone https://github.com/muellerei/wifinap.git
@@ -30,6 +30,8 @@ make install
 `make install` builds the release binary, copies it into the `bin` folder under `PREFIX` (the `.local` folder in your home directory unless you set `PREFIX`), and runs `wifinap install`. That writes `~/Library/LaunchAgents/net.muellerei.wifinap.plist` and loads it, so the service starts at every login and launchd restarts it if it stops. To use the `wifinap` command by name, that `bin` folder has to be on your `PATH`; the service itself does not depend on it, because the plist holds the full path.
 
 The first time the service loads, macOS may tell you that a new background item was added. That is the LaunchAgent.
+
+The build signs the program again with an ad hoc signature (`codesign --force -s -`, part of `make build`). That binds the embedded `Info.plist` with the Bluetooth usage text to the program. See [Limits](#limits) for what this means for updates.
 
 Running `make install` again updates the program. The new file goes in next to the old one and replaces it with `mv`, because on Apple silicon the kernel ends a process whose program file is overwritten in place.
 
@@ -48,8 +50,10 @@ lid: open
 wifi: on
 bluetooth: on
 saved: none
+paused: no
 exemptClamshell: false
 keepMuted: false
+onlyOnBattery: false
 
 2026-12-03 12:39:49.705 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] audio muted: 2 device(s)
 2026-12-03 12:39:49.891 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] wifi off: read back off
@@ -70,12 +74,14 @@ wifinap also mutes every physical output when the lid closes, so the Mac makes n
 - **Wi-Fi, Bluetooth and sound in one tool.** One lid close switches all three. Sound is muted before Bluetooth goes off, because a Bluetooth headphone that disappears makes the speakers the output.
 - **Works in clamshell mode.** With an external display the Mac stays awake with the lid closed, and wifinap still switches. `exemptClamshell` leaves that case alone, and wifinap then switches when the Mac goes to sleep.
 - **Switches on only what was on.** A radio you had switched off yourself stays off. A sound output keeps its own mute state and volume.
+- **A radio you switch on by hand stays on.** In clamshell mode, if you switch Wi-Fi or Bluetooth on yourself while the lid is closed, wifinap notices and does not switch it on again, or off, when you open the lid.
 - **Quiet in a wake with the lid closed.** Maintenance wakes and notification wakes switch nothing on.
 - **The memory goes to disk first.** The remembered state is written before anything is switched, and it survives a crash and a restart. A second lid close without an open in between does not overwrite it.
+- **Leaves the radios alone when you ask.** `onlyOnBattery` skips the switch-off on mains power, and `wifinap pause` skips it for a while. Neither ever stops the restore.
 - **Never holds up sleep.** wifinap confirms the system's sleep request within two seconds, even if Bluetooth does not answer.
 - **Reads every radio back.** Each switch is checked and the result goes to the system log, so `wifinap status` can show what happened.
 - **No administrator rights, no network connections, no packages to install.** See [What it can reach](#what-it-can-reach).
-- **Built and tested on macOS 15 and macOS 26** in CI on every push, including a check that the private Bluetooth function is still present.
+- **Built and tested in CI on macOS 15 (Apple silicon and Intel) and macOS 26** on every push, including a check that the private Bluetooth function is still present and that the signature binds the `Info.plist`. What has been tried by hand on a real Mac is listed under [Tested on](#tested-on).
 
 ## What it does
 
@@ -87,6 +93,8 @@ When the lid closes, in this order:
 4. It reads each radio back and writes the result to the system log.
 
 When the lid opens, it switches on only what was on before, and puts the mute state and volume of each output back. It never switches anything off while restoring. macOS reconnects to your network and to your Bluetooth devices by itself; wifinap does not store network names or device lists.
+
+With the lid closed and the Mac awake (clamshell), switching Wi-Fi or Bluetooth on by hand wins: wifinap notices within about 10 seconds, remembers the radio as taken over, and does not switch it on again when the lid opens. It only counts a radio as taken over after it has read "off" since the lid closed, so a switch-off that failed is not mistaken for your doing.
 
 If a Bluetooth headphone was the output, it is gone after Bluetooth goes off and the speakers become the output. Both are muted when the lid closes. A headphone that reconnects within ten minutes after the restore gets its sound back.
 
@@ -106,6 +114,8 @@ Clamshell mode (lid closed, external display attached) is covered under [Options
 wifinap config                      # show all options
 wifinap config keepMuted            # show one
 wifinap config keepMuted true       # set one
+wifinap pause 2h                    # leave the radios alone for two hours
+wifinap resume                      # end the pause
 ```
 
 Values are `true` or `false`. A change takes effect at the next lid event; the service does not need a restart. The options live in the defaults domain `net.muellerei.wifinap`, so `defaults read net.muellerei.wifinap` shows them once one has been set.
@@ -114,8 +124,13 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 |---|---|---|
 | `exemptClamshell` | `false` | With an external display attached and the Mac staying awake with the lid closed, closing the lid switches nothing. If the Mac then goes to sleep with the lid closed (you unplug the power adapter, or it idles), wifinap switches everything off at that point. |
 | `keepMuted` | `false` | Opening the lid leaves the sound as it is. Closing the lid still mutes; wifinap just does not remember the old values. |
+| `onlyOnBattery` | `false` | On mains power, closing the lid, going to sleep with the lid closed and a start with the lid closed switch nothing. Restoring does not depend on the power source. If you unplug the adapter and the Mac then sleeps with the lid closed, wifinap switches everything off at that point. A power source that cannot be read counts as battery. |
 
 An unknown option name or a value other than `true` or `false` prints a message on stderr and exits with code 2. Nothing is written.
+
+### Pause
+
+`wifinap pause [30m|2h|1d]` leaves the radios alone for that long, or until `wifinap resume` when you give no duration. A duration is a whole number from 1 to 9999 followed by `m`, `h` or `d`; anything else prints a message on stderr and exits with code 2, and nothing is written. Restoring on wake and `wifinap uninstall` always run, so a pause never leaves the radios off after you open the lid. `wifinap status` shows `paused: no`, `until <time>` or `until resume`. A pause that ran out needs no clean-up: `status` reads `paused: no`. `wifinap pause` and `wifinap resume` print what they did (`paused until <time>`, `paused until resume`, `resumed`).
 
 ## Status
 
@@ -125,11 +140,18 @@ An unknown option name or a value other than `true` or `false` prints a message 
 |---|---|
 | `service` | `running` or `not running` |
 | `lid` | `open`, `closed` or `unknown` |
-| `wifi`, `bluetooth` | `on`, `off`, `missing` (no module, or no control function) or `unreadable` |
+| `wifi`, `bluetooth` | `on`, `off`, `missing` (no module, or no control function) or `unreadable`; see the notes below for what can follow in brackets |
 | `saved` | `none`; `active since <time>, open audio entries: <n>` while the lid is closed; `inactive since <time>, …` after a restore while sound entries are still waiting (entries that expire after ten minutes stay until the next lid close); `unreadable (…)` for a damaged file |
-| `exemptClamshell`, `keepMuted` | the options |
+| `paused` | `no`, `until <time>` or `until resume` |
+| `exemptClamshell`, `keepMuted`, `onlyOnBattery` | the options |
 
 When Bluetooth reads `missing`, the line says why. `bluetooth: missing (control function not found)` means the system no longer offers the private function wifinap uses to switch Bluetooth, so wifinap leaves Bluetooth alone; Wi-Fi and sound are still switched. `bluetooth: missing (unexpected answer from control function)` means the function exists but answered something wifinap does not know. In both cases, please open an issue with your macOS version.
+
+When macOS has refused wifinap access to Bluetooth, the line reads `bluetooth: not authorized (denied)` (or `restricted`), followed by the place to allow it: System Settings > Privacy & Security > Bluetooth. wifinap then leaves Bluetooth alone; Wi-Fi and sound are still switched.
+
+The `wifi` line carries a note in brackets in two cases. `wifi: on (switching needs an administrator password)` means a system policy asks for an administrator password to switch Wi-Fi, so wifinap cannot switch it. `wifi: off (last switch failed: <domain> <code>)` names the error of the newest failed Wi-Fi switch in the log of the past 24 hours. Both notes can appear together.
+
+All times in `status` are in your local time with the offset, for example `2026-11-30T01:53:20+0100`. This holds for `saved:` and `paused:`; the log lines keep the format of `log show`.
 
 The log lines come from `/usr/bin/log show` for the subsystem `net.muellerei.wifinap`. If your account is not allowed to read them, `status` shows everything else and prints the command to run with `sudo`. The same lines are available by hand:
 
@@ -143,7 +165,7 @@ log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
 wifinap uninstall
 ```
 
-This stops the service and restores whatever is remembered (it never switches anything off), then removes the LaunchAgent plist and the remembered state. It prints whether anything was restored. `wifinap uninstall --purge` also removes the options.
+This stops the service and restores whatever is remembered (it never switches anything off), then removes the LaunchAgent plist and the remembered state. It prints whether anything was restored. `wifinap uninstall --purge` also removes the options and a pause.
 
 The program file stays where `make install` put it; delete it from the `bin` folder under your `PREFIX` if you want it gone.
 
@@ -151,21 +173,35 @@ The program file stays where `make install` put it; delete it from the `bin` fol
 
 - **Network:** nothing. The program has no network code and opens no connection.
 - **Rights:** it runs as you, in your login session, and needs no administrator rights.
-- **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. It holds no network names and no list of Bluetooth devices.
+- **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. It holds no network names and no list of Bluetooth devices.
 - **Log:** the system log, subsystem `net.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
 - **Programs it starts:** `/bin/launchctl` on install and uninstall, `/usr/bin/log` for `wifinap status`.
-- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
+- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). With `onlyOnBattery` it reads the power source, and every 10 seconds in clamshell mode it reads the state of the radios. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
 
 ## Limits
 
-- **Tested only on macOS 15.7.3.** macOS 26 and 27 have not been tried. Under macOS 26, another tool that switches Bluetooth this way was reported to crash without a Bluetooth usage description. wifinap carries one in an embedded `Info.plist` as a safeguard; whether macOS 26 reads it has not been tested. CI builds and tests wifinap on macOS 15 and macOS 26 and checks on both that the private Bluetooth function is still present (`wifinap-probe bluetooth check`) and that the usage text is embedded in the `wifinap` binary. Whether macOS 26 actually reads that text when wifinap switches Bluetooth only a real Mac running macOS 26 can show.
+- **Tried by hand on macOS 15.7.3 only.** macOS 13, 14, 26 and 27, Intel Macs and other MacBooks have not been tried; see [Tested on](#tested-on). Under macOS 26, another tool that switches Bluetooth this way was reported to crash without a Bluetooth usage description. wifinap carries one in an embedded `Info.plist`, and `make build` signs the program again so that the signature binds it (`codesign -dvv` then shows `Info.plist entries=`). CI builds and tests wifinap on macOS 15 (Apple silicon and Intel) and macOS 26, checks on all of them that the private Bluetooth function is still present (`wifinap-probe bluetooth check`), and that the usage text is embedded in the `wifinap` binary and bound to the signature. Whether macOS 26 actually reads that text when wifinap switches Bluetooth only a real Mac running macOS 26 can show.
+- **Bluetooth permission and updates.** wifinap reads the Bluetooth permission macOS holds for it at every switch. Only an explicit refusal (`denied` or `restricted`) stops it from switching Bluetooth; it logs `bluetooth not authorized` and carries on with Wi-Fi and sound. A permission that was never asked for (`notDetermined`) does not stop it, because on macOS 15.7.3 the private function works without one. The program is signed ad hoc, so macOS knows it by its code hash alone, and every new build counts as a new program. If macOS asks for the permission after an update, or `status` shows `bluetooth: not authorized`, allow it again in System Settings > Privacy & Security > Bluetooth.
 - **Bluetooth uses a private macOS function.** There is no public interface for switching the Bluetooth controller. A macOS update can remove the function without notice. Then wifinap logs it and `wifinap status` shows `bluetooth: missing`; Wi-Fi and sound keep working. Wi-Fi, sound, the lid and sleep notifications use public interfaces (CoreWLAN, CoreAudio, IOKit), so the risk there is low.
-- **Clamshell mode and Bluetooth input devices.** By default wifinap switches everything off when you close the lid with an external display, so a Bluetooth mouse or keyboard stops working until you switch Bluetooth on yourself or open the lid. `exemptClamshell` helps only while the Mac stays awake. When it falls asleep with the lid closed, Bluetooth goes off and a Bluetooth keyboard cannot wake it. Waking it with a wired keyboard or mouse does not switch anything back on; Wi-Fi and Bluetooth stay off until you open the lid or switch them on yourself. What you switch on by hand during clamshell mode stays on until the next lid close; wifinap does not switch it off again.
+- **Clamshell mode and Bluetooth input devices.** By default wifinap switches everything off when you close the lid with an external display, so a Bluetooth mouse or keyboard stops working until you switch Bluetooth on yourself or open the lid. `exemptClamshell` helps only while the Mac stays awake. When it falls asleep with the lid closed, Bluetooth goes off and a Bluetooth keyboard cannot wake it. Waking it with a wired keyboard or mouse does not switch anything back on; Wi-Fi and Bluetooth stay off until you open the lid or switch them on yourself. What you switch on by hand during clamshell mode stays on until the next lid close; wifinap does not switch it off again. See the next item for the limits of hand switching.
+- **Hand switching in clamshell mode.** wifinap checks the radios every 10 seconds, only while the Mac is awake with the lid closed. A radio switched on and off again within one check goes unnoticed, and wifinap switches it on at the restore. Asleep nothing is checked, so this never wakes the Mac. A radio counts as taken over only once it has read "off" since the lid closed; the note of which radios were seen off lives in memory, so after a restart of the service it is empty and the check starts again from the next reading of "off". A radio you took over stays on if the Mac later falls asleep with the lid closed, because the saved state is already active and the sleep switches nothing.
 - **One user.** With several users logged in at once, behaviour is not defined.
 - **Nothing at the login window.** The service runs in a user's graphical session. While nobody is logged in, there is no service and nothing is switched.
 - **Managed Macs.** If a policy such as `requireAdministratorForPower` makes switching Wi-Fi need administrator rights, `setPower` fails. wifinap logs the error code and carries on. This has not been tried on a managed Mac.
 - **`log show`.** `wifinap status` reads the log with `/usr/bin/log show`. Where that is refused, you get the hint described under [Status](#status) instead of the log lines.
 - **Slow Bluetooth.** The first Bluetooth access after a start can take about 3 seconds (measured). The service reads Bluetooth once at start to get past that, and gives switching Bluetooth on two seconds per attempt. Switching off when the Mac goes to sleep gets what is left of the sleep deadline (at least 0.9 s), because wifinap confirms the system's sleep request within two seconds in any case, so it never holds up sleep; a Bluetooth switch that has not finished by then is logged.
+
+## Tested on
+
+wifinap has been tried by hand on the setups below and on no others. It most likely runs on other macOS versions and Macs too: it builds from macOS 13, and CI builds and tests it on macOS 15 (Apple silicon and Intel) and macOS 26. A CI run catches compile and test errors, not hardware faults, so "most likely" is as far as I can go.
+
+| Mac | macOS | Date | What was tried |
+|---|---|---|---|
+| MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | Lid close and open on battery and with an external display, with and without Bluetooth headphones |
+
+Pause, `onlyOnBattery` and the hand-switch check are covered by the automated tests; a hand test on a real Mac is still to do.
+
+**Would you try it?** macOS 13, 14, 26 and 27, Intel Macs and other MacBooks are the gaps, and every one of them would help. Any report is welcome, and so is a short "works on my Mac". Half-filled is fine. The form asks for the Mac model, the macOS version and the output of `wifinap status`, and takes a minute: [Works on my Mac](https://github.com/muellerei/wifinap/issues/new?template=works-on-my-mac.yml). Thank you!
 
 ## Fewer night wakes
 
