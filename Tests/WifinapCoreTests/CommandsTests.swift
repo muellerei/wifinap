@@ -95,36 +95,36 @@ import Testing
     let tokyo = TimeZone(identifier: "Asia/Tokyo")!
 
     @Test func confirmationNamesTheEnd() {
-        #expect(Commands.pauseConfirmation(.untilResume, now: at) == "paused until resume")
-        #expect(Commands.pauseConfirmation(.until(at), now: at, timeZone: berlin) == "paused until 2026-11-30T01:53:20+0100")
-        #expect(Commands.pauseConfirmation(.until(at), now: at, timeZone: tokyo) == "paused until 2026-11-30T09:53:20+0900")
-        #expect(Commands.pauseConfirmation(.none, now: at) == "resumed")
-    }
-
-    @Test func statusShowsThePauseLine() {
-        func line(_ pause: Pause, saved: SavedStatus = .none) -> String? {
-            let s = StatusSnapshot(serviceRunning: true, lid: .open, wifi: .on, bluetooth: .on,
-                                   bluetoothMissingReason: nil, saved: saved, settings: Settings(pause: pause), now: at)
-            return Commands.statusText(s, log: .lines([]), timeZone: berlin).split(separator: "\n").first { $0.hasPrefix("paused:") }.map(String.init)
-        }
-        #expect(line(.none) == "paused: no")
-        #expect(line(.until(at.addingTimeInterval(-5))) == "paused: no")
-        #expect(line(.until(at.addingTimeInterval(5))) == "paused: until 2026-11-30T01:53:25+0100")
-        // The saved line uses the same local format.
-        let text = Commands.statusText(StatusSnapshot(serviceRunning: true, lid: .open, wifi: .on, bluetooth: .on,
-            bluetoothMissingReason: nil, saved: .state(active: true, since: at, openAudio: 0), settings: Settings(), now: at),
-            log: .lines([]), timeZone: tokyo)
-        #expect(text.contains("saved: active since 2026-11-30T09:53:20+0900,"))
-        #expect(line(.untilResume) == "paused: until resume")
+        #expect(Commands.pauseConfirmation(.untilResume) == "paused until resume")
+        #expect(Commands.pauseConfirmation(.until(at), timeZone: berlin) == "paused until 2026-11-30T01:53:20+0100")
+        #expect(Commands.pauseConfirmation(.until(at), timeZone: tokyo) == "paused until 2026-11-30T09:53:20+0900")
+        #expect(Commands.pauseConfirmation(.none) == "resumed")
     }
 }
 
 @Suite struct StatusTextTests {
     let at = Date(timeIntervalSince1970: 1_796_000_000)
 
-    func snapshot(running: Bool = true, saved: SavedStatus = .none) -> StatusSnapshot {
+    func snapshot(running: Bool = true, saved: SavedStatus = .none,
+                  settings: Settings = Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true)) -> StatusSnapshot {
         StatusSnapshot(serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
-                       bluetoothMissingReason: nil, saved: saved, settings: Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true))
+                       bluetoothMissingReason: nil, saved: saved, settings: settings, now: at)
+    }
+
+    @Test func statusShowsThePauseLine() {
+        let berlin = TimeZone(identifier: "Europe/Berlin")!
+        func line(_ pause: Pause) -> String? {
+            Commands.statusText(snapshot(settings: Settings(pause: pause)), log: .lines([]), timeZone: berlin)
+                .split(separator: "\n").first { $0.hasPrefix("paused:") }.map(String.init)
+        }
+        #expect(line(.none) == "paused: no")
+        #expect(line(.until(at.addingTimeInterval(-5))) == "paused: no")
+        #expect(line(.until(at.addingTimeInterval(5))) == "paused: until 2026-11-30T01:53:25+0100")
+        #expect(line(.untilResume) == "paused: until resume")
+        // The saved line uses the same local format.
+        let text = Commands.statusText(snapshot(saved: .state(active: true, since: at, openAudio: 0)),
+                                       log: .lines([]), timeZone: TimeZone(identifier: "Asia/Tokyo")!)
+        #expect(text.contains("saved: active since 2026-11-30T09:53:20+0900,"))
     }
 
     @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {

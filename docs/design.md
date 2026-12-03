@@ -11,7 +11,7 @@ How wifinap decides what to switch, and what it keeps on disk. The reasons for t
 | `wifinap` | The command line: `run`, `install`, `uninstall`, `status`, `config`, `pause`, `resume`. |
 | `wifinap-probe` | A program for checking the adapters on a real Mac. Built, never installed. |
 
-For every event, `RunService` reads the current situation from the system, asks `decide` for a list of actions, and runs them one after another on a queue. Events that arrive meanwhile wait their turn. The queue also carries work that is not a power event: the periodic check for a radio switched on by hand (see [Hand switching](#hand-switching)). Every call that can block (radios, files, sound) runs on a helper thread with a time limit, so the thread that receives the power notifications does not wait for them. Short registry and settings reads (lid state, options, pause) run directly on that thread. The system gets its confirmation of sleep after 2 s at the latest.
+For every event, `RunService` reads the current situation from the system, asks `decide` for a list of actions, and runs them one after another on a queue. Events that arrive meanwhile wait their turn. The queue also carries work that is not a power event: the periodic check for a radio switched on by hand (see [Hand switching](#hand-switching)). Every call that can block (radios, files, sound) runs on a helper thread with a time limit, so the thread that receives the power notifications does not wait for them. Short registry and settings reads (lid state, options, pause, power source) run directly on that thread; the power source is read at every event. The system gets its confirmation of sleep after 2 s at the latest.
 
 ## What `decide` sees
 
@@ -70,7 +70,7 @@ With an active saved state:
 
 Wi-Fi comes before Bluetooth so that a slow Bluetooth does not hold up the network. Nothing is ever switched off while restoring.
 
-If `WillSleep` arrives while a restore runs, the rest of it is dropped ("restore cut short" in the log). If the state is still active at that point, the sleep switches everything off again without a new `save`, unless a pause is active or `onlyOnBattery` is set and the Mac is on mains; the same rule as for every other close then keeps the radios and the sound as they are. If `finishRadios` had already run, the state is inactive and the normal close runs with a fresh save.
+If `WillSleep` arrives while a restore runs, the rest of it is dropped ("restore cut short" in the log). If the state is still active at that point, the sleep switches off again, without a new `save`, every radio that is not marked as taken over by hand (`wasOn: false`) and mutes the sound, unless a pause is active or `onlyOnBattery` is set and the Mac is on mains; the same rule as for every other close then keeps the radios and the sound as they are. If `finishRadios` had already run, the state is inactive and the normal close runs with a fresh save.
 
 The sleep is not held up for this. If a Bluetooth call of the restore is still running when the 2 s acknowledge timer fires, the Mac goes to sleep with the radios as they are, and the switch-off runs when the process gets time again, in the next wake. Bluetooth usually answers in about half a second, so this needs a Bluetooth call that hangs.
 
@@ -80,10 +80,10 @@ In clamshell mode (lid closed, Mac awake) the user can switch a radio on by hand
 
 - **When it runs.** Only while the Mac is awake, the lid is closed and the saved state is active. `WillSleep`, a restore and the end of the active state stop it. Asleep nothing runs, so it never wakes the Mac.
 - **How often.** The first check comes 10 s after the close has finished, because a radio that wifinap just switched off can still read "on" for a moment. After that, every 10 s.
-- **How.** Each check is a piece of work on the same queue as the events, so it never runs beside a close or a restore. It checks the conditions again, because it may have waited behind an event that changed them, and re-checks `awake` after the read.
+- **How.** Each check is a piece of work on the same queue as the events, so it never runs beside a close or a restore. Each radio read in the check has its own limit of 0.5 s (a normal read takes tens of milliseconds), so a hanging adapter cannot hold up a lid-open or wake that waits behind it for more than about 1 s; a read that misses the limit counts as "unreadable", and the next check follows after 10 s. It checks the conditions again, because it may have waited behind an event that changed them, and re-checks `awake` after the read.
 - **The rule.** A radio counts as taken over when it reads "on", the saved state says `wasOn: true`, and it has read "off" since the close (`takeOver` in `WifinapCore`). The second part rules out a radio that still reads "on" because wifinap's own switch-off failed or was skipped. Only a clear "on" counts; "unreadable" and "missing" change nothing.
 - **What is remembered.** Which radios were seen off lives in memory only (a read-back of "off" after wifinap's own switch-off, or an earlier check). A close resets it. After a restart of the service it is empty and fills again at the first check that reads "off".
-- **The result.** The taken-over radio gets `wasOn: false`, the saved state is written, and the log says `wifi taken over by hand` or `bluetooth taken over by hand`. The restore then leaves that radio alone. A later `WillSleep` does not switch it off again: the state is still active, so `decide` returns nothing.
+- **The result.** The taken-over radio gets `wasOn: false`, the saved state is written, and the log says `wifi taken over by hand` or `bluetooth taken over by hand`. The restore then leaves that radio alone. A later `WillSleep` does not switch it off again: the state is still active, so `decide` returns nothing. The switch-off after a cut-short restore (see [Restore](#restore)) leaves it alone as well.
 - **Not caught.** A radio switched on and off again between two checks.
 
 ## Time limits
@@ -93,9 +93,9 @@ In clamshell mode (lid closed, Mac awake) the user can switch a radio on by hand
 | Any single adapter call | 2 s |
 | `muteAll`, all devices together | 300 ms |
 | Wi-Fi off after `WillSleep` has arrived | 700 ms (2 s without a `WillSleep`) |
-| Bluetooth off after `WillSleep` | 2 s minus 100 ms minus the time since the notification, but at least 900 ms (2 s without a `WillSleep`) |
+| Bluetooth off after `WillSleep` | 2 s minus 100 ms minus the time since the notification, but at least 900 ms (2 s without a `WillSleep`). The read of the Bluetooth permission before the switch (normally instant) counts against this, down to a floor of 100 ms for the switch itself. |
 | Acknowledging `WillSleep` | 2 s, from a timer of its own |
-| Hand-switch check | every 10 s, first check 10 s after the close has finished. The read uses the limits of a radio read. |
+| Hand-switch check | every 10 s, first check 10 s after the close has finished. Each radio read has a limit of 0.5 s. |
 
 A call that runs over is logged and the next action goes ahead; the call finishes on its helper thread and a late result is logged. Bluetooth calls share one serial queue, so a hanging "off" ends before a later "on" starts.
 

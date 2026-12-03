@@ -167,11 +167,12 @@ final class RunService {
             // Sound first, as when closing; no new `save`. Pause and mains-with-`onlyOnBattery`
             // keep it off, as for every other close.
             actions = []
-            let suppressed = closingSuppressed(
-                settings: settings, onMains: settings.onlyOnBattery && env.onMains(), now: env.now())
+            let suppressed = closingSuppressed(settings: settings, onMains: env.onMains(), now: env.now())
             if lidClosed && !suppressed {
                 if audioAvailable { actions.append(.muteAll) }
-                actions += [.setWiFi(false), .setBluetooth(false)]
+                // A radio the user took over (`wasOn == false`) stays on: it belongs to the user now.
+                if saved?.wifi?.wasOn != false { actions.append(.setWiFi(false)) }
+                if saved?.bluetooth?.wasOn != false { actions.append(.setBluetooth(false)) }
             }
         } else {
             let now = env.now()
@@ -185,7 +186,7 @@ final class RunService {
                 lidClosed: lidClosed, causesSleep: lid?.causesSleep ?? true, awake: work.awake,
                 audioAvailable: audioAvailable, externalDisplays: env.externalDisplays(),
                 now: now, settings: settings, saved: saved, current: current,
-                onMains: settings.onlyOnBattery && env.onMains())
+                onMains: env.onMains())
             actions = decide(event, situation)
             if !audioAvailable, actions.contains(where: \.isSave) {
                 log.notice("audio skipped: not available now (dark wake)")
@@ -203,12 +204,14 @@ final class RunService {
         }
     }
 
-    private func readCurrent(radios readRadios: Bool, audio readAudio: Bool) async -> RadioState {
+    /// `radioLimit` replaces the limits of a close read for each radio (the hand-switch check).
+    private func readCurrent(radios readRadios: Bool, audio readAudio: Bool,
+                             radioLimit: TimeInterval? = nil) async -> RadioState {
         var state = RadioState(wifi: .missing, bluetooth: .missing)
         if readRadios {
             let since = sinceWillSleep()
-            let wifiLimit = TimeBudget.wifiLimit(switchingOn: false, sinceWillSleep: since)
-            let bluetoothLimit = TimeBudget.bluetoothLimit(switchingOn: false, sinceWillSleep: since)
+            let wifiLimit = radioLimit ?? TimeBudget.wifiLimit(switchingOn: false, sinceWillSleep: since)
+            let bluetoothLimit = radioLimit ?? TimeBudget.bluetoothLimit(switchingOn: false, sinceWillSleep: since)
             state.wifi = await timedCall(limit: wifiLimit) { [radios] in radios.readWiFi() } ?? .unreadable
             state.bluetooth = await offload { [radios] in radios.readBluetooth(timeout: bluetoothLimit) }
         }
@@ -261,7 +264,10 @@ final class RunService {
     private func takeOverCheck() async {
         guard awake, let current = saved, current.active, env.lid()?.closed == true,
               current.wifi?.wasOn == true || current.bluetooth?.wasOn == true else { return }
-        let reading = await readCurrent(radios: true, audio: false)
+        // Short limit: this check shares the queue with power events, and a hanging adapter must
+        // not hold up a waiting lid-open or wake. A read that misses it is "unreadable": no
+        // takeover, the next check follows at the normal interval.
+        let reading = await readCurrent(radios: true, audio: false, radioLimit: TimeBudget.handCheckReadLimit)
         // Re-read after the await: a `WillSleep` may have come in meanwhile.
         guard awake, let latest = saved else { return }
         let seen = seenOff.noting(reading)

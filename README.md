@@ -195,7 +195,7 @@ The program file stays where `make install` put it; delete it from the `bin` fol
 - **Nothing at the login window.** The service runs in a user's graphical session. While nobody is logged in, there is no service and nothing is switched.
 - **Managed Macs.** If a policy such as `requireAdministratorForPower` makes switching Wi-Fi need administrator rights, `setPower` fails. wifinap logs the error code and carries on. This has not been tried on a managed Mac.
 - **`log show`.** `wifinap status` reads the log with `/usr/bin/log show`. Where that is refused, you get the hint described under [Status](#status) instead of the log lines.
-- **Slow Bluetooth.** The first Bluetooth access after a start can take about 3 seconds (measured). The service reads Bluetooth once at start to get past that, and gives switching Bluetooth on two seconds per attempt. Switching off when the Mac goes to sleep gets what is left of the sleep deadline (at least 0.9 s), because wifinap confirms the system's sleep request within two seconds in any case, so it never holds up sleep; a Bluetooth switch that has not finished by then is logged.
+- **Slow Bluetooth.** The first Bluetooth access after a start can take about 3 seconds (measured). The service reads Bluetooth once at start to get past that, and gives switching Bluetooth on two seconds per attempt. Switching off when the Mac goes to sleep gets what is left of the sleep deadline (normally at least 0.9 s; the quick read of the Bluetooth permission before each switch comes off that), because wifinap confirms the system's sleep request within two seconds in any case, so it never holds up sleep; a Bluetooth switch that has not finished by then is logged.
 
 ## Tested on
 

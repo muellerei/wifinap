@@ -21,6 +21,8 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     var wifiOffFails = false
     /// Seconds each read blocks.
     var readDelay: TimeInterval = 0
+    /// Extra seconds a Wi-Fi read blocks (a hanging CoreWLAN call).
+    var wifiReadDelay: TimeInterval = 0
     /// What the system says about the Bluetooth grant; changes between events like the real one.
     var authorization: BluetoothAuthorization = .allowedAlways
 
@@ -49,6 +51,7 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     func readWiFi() -> RadioReading {
         lock.lock(); _readTimes.append(ProcessInfo.processInfo.systemUptime); let on = wifiOn; lock.unlock()
         if readDelay > 0 { Thread.sleep(forTimeInterval: readDelay) }
+        if wifiReadDelay > 0 { Thread.sleep(forTimeInterval: wifiReadDelay) }
         return on ? .on : .off
     }
     func readBluetooth(timeout: TimeInterval) -> RadioReading {
@@ -200,6 +203,12 @@ final class Harness {
 
     func send(_ events: Event...) {
         for event in events { service.handle(event) }
+    }
+
+    /// Waits for `count` more radio reads, i.e. that many polls of the hand-switch check.
+    func waitForReads(_ count: Int, seconds: TimeInterval = 3) async -> Bool {
+        let before = radios.readTimes.count
+        return await wait(seconds: seconds) { radios.readTimes.count >= before + count }
     }
 
     /// Waits until `condition` holds; false after `seconds`.
@@ -391,15 +400,9 @@ final class Harness {
     }
 
     @Test func willSleepBehindRunningRestoreCutsItShortAndSwitchesOffWithoutNewSave() async throws {
-        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
-                               wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: [])
+        let state = Self.cutShortState
         let h = try Harness(wifi: false, bluetooth: false) { try StateStore(directory: $0).write(state) }
-        h.radios.bluetoothDelay = 0.5
-        h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000) // restore is inside "bluetooth on"
-        h.lid.closed = true
-        h.send(.willSleep)
-        await h.service.waitUntilIdle()
+        try await cutShortRestore(h)
         #expect(h.radios.calls == ["wifi on", "bluetooth on", "wifi off", "bluetooth off"])
         #expect(h.radios.state == (false, false))
         // finishRadios did not run: the saved state is still the original one.
@@ -413,15 +416,32 @@ final class Harness {
         active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
         wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: [])
 
-    @Test func aRestoreCutShortOnMainsWithOnlyOnBatteryDoesNotSwitchOffAgain() async throws {
-        let h = try Harness(wifi: false, bluetooth: false, onlyOnBattery: true) { try StateStore(directory: $0).write(Self.cutShortState) }
+    /// The restore (started by `start()`) is inside "bluetooth on" when the lid closes and the Mac sleeps.
+    private func cutShortRestore(_ h: Harness) async throws {
         h.radios.bluetoothDelay = 0.5
         h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000) // restore is inside "bluetooth on"
-        h.lid.onMains = true
+        try await Task.sleep(nanoseconds: 250_000_000)
         h.lid.closed = true
         h.send(.willSleep)
         await h.service.waitUntilIdle()
+    }
+
+    @Test func aRestoreCutShortDoesNotSwitchOffARadioTheUserTookOver() async throws {
+        // Wi-Fi was switched on by hand in the clamshell (taken over: wasOn false); Bluetooth is still ours.
+        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
+                               wifi: RadioEntry(wasOn: false), bluetooth: RadioEntry(wasOn: true), audio: [])
+        let h = try Harness(wifi: true, bluetooth: false) { try StateStore(directory: $0).write(state) }
+        try await cutShortRestore(h)
+        #expect(h.log.contains("restore cut short"))
+        #expect(!h.radios.calls.contains("wifi off"))
+        #expect(h.radios.calls.contains("bluetooth off"))
+        #expect(h.radios.state.0 == true)
+    }
+
+    @Test func aRestoreCutShortOnMainsWithOnlyOnBatteryDoesNotSwitchOffAgain() async throws {
+        let h = try Harness(wifi: false, bluetooth: false, onlyOnBattery: true) { try StateStore(directory: $0).write(Self.cutShortState) }
+        h.lid.onMains = true
+        try await cutShortRestore(h)
         #expect(h.radios.calls == ["wifi on", "bluetooth on"])
         #expect(h.audio.muteCount == 0)
         #expect(h.log.contains("restore cut short"))
@@ -429,12 +449,7 @@ final class Harness {
 
     @Test func aRestoreCutShortDuringAnActivePauseDoesNotSwitchOffAgain() async throws {
         let h = try Harness(wifi: false, bluetooth: false, pause: .untilResume) { try StateStore(directory: $0).write(Self.cutShortState) }
-        h.radios.bluetoothDelay = 0.5
-        h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000)
-        h.lid.closed = true
-        h.send(.willSleep)
-        await h.service.waitUntilIdle()
+        try await cutShortRestore(h)
         #expect(h.radios.calls == ["wifi on", "bluetooth on"])
         #expect(h.audio.muteCount == 0)
         #expect(h.log.contains("restore cut short"))
@@ -551,11 +566,7 @@ final class Harness {
         #expect(h.radios.calls.isEmpty)
         #expect(try h.store.read() == nil)
 
-        let r = try Harness(wifi: false, bluetooth: false, pause: .untilResume) { dir in
-            try StateStore(directory: dir).write(SavedState(
-                active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
-                wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: []))
-        }
+        let r = try Harness(wifi: false, bluetooth: false, pause: .untilResume) { try StateStore(directory: $0).write(Self.cutShortState) }
         r.send(.hasPoweredOn)
         await r.service.waitUntilIdle()
         #expect(r.radios.calls == ["wifi on", "bluetooth on"])
@@ -755,8 +766,7 @@ final class Harness {
         h.send(.lidClosed(causesSleep: false))
         await h.service.waitUntilIdle()
         let saved = h.service.saved
-        let before = h.radios.readTimes.count
-        #expect(await h.wait(seconds: 1) { h.radios.readTimes.count >= before + 4 }) // the poll runs
+        #expect(await h.waitForReads(4, seconds: 1)) // the poll runs
         #expect(h.service.saved == saved)
         #expect(!h.log.contains("taken over"))
     }
@@ -773,6 +783,23 @@ final class Harness {
         #expect(await h.wait { h.radios.readTimes.count > readsInClose })
         let first = try #require(h.radios.readTimes.dropFirst(readsInClose).first)
         #expect(first - closeDone >= 0.3 - 0.05)
+    }
+
+    @Test func aHangingReadInTheCheckDoesNotHoldUpAWaitingLidOpen() async throws {
+        let h = try Harness(takeOverFirstDelay: 0.2)
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: false))
+        await h.service.waitUntilIdle()
+        h.radios.wifiReadDelay = 3 // longer than any limit; the call finishes on its helper thread
+        let before = h.radios.readTimes.count
+        #expect(await h.wait { h.radios.readTimes.count > before }) // the check is stuck in the read
+        h.lid.closed = false
+        let opened = ProcessInfo.processInfo.systemUptime
+        h.send(.lidOpened)
+        #expect(await h.wait(seconds: 3) { h.radios.calls.contains("wifi on") })
+        let waited = ProcessInfo.processInfo.systemUptime - opened
+        #expect(waited < TimeBudget.handCheckReadLimit * 2 + 0.4) // two reads, plus tolerance
+        #expect(!h.log.contains("taken over"))
     }
 
     @Test func noPollAfterWillSleep() async throws {
@@ -836,15 +863,9 @@ final class Harness {
     }
 
     @Test func afterACutShortRestoreTheWakeWithAClosedLidPollsAgainButADarkWakeDoesNot() async throws {
-        let state = SavedState(active: true, savedAt: Date(timeIntervalSince1970: 1_795_000_000), restoredAt: nil,
-                               wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: [])
+        let state = Self.cutShortState
         let h = try Harness(wifi: false, bluetooth: false, takeOverFirstDelay: 0.2) { try StateStore(directory: $0).write(state) }
-        h.radios.bluetoothDelay = 0.5
-        h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000) // restore is inside "bluetooth on"
-        h.lid.closed = true
-        h.send(.willSleep)
-        await h.service.waitUntilIdle()
+        try await cutShortRestore(h)
         #expect(h.log.contains("restore cut short"))
         #expect(h.service.saved == state) // still active, wasOn true
         // Dark wake: no `HasPoweredOn`, so no read.
@@ -867,15 +888,13 @@ final class Harness {
         h.send(.lidClosed(causesSleep: false))
         await h.service.waitUntilIdle()
         #expect(h.radios.state == (true, true))
-        let before = h.radios.readTimes.count
-        #expect(await h.wait { h.radios.readTimes.count >= before + 4 }) // several polls read "on"
+        #expect(await h.waitForReads(4)) // several polls read "on"
         #expect(!h.log.contains("taken over"))
         #expect(h.service.saved?.wifi == RadioEntry(wasOn: true))
         #expect(h.service.saved?.bluetooth == RadioEntry(wasOn: true))
         // The user switches Wi-Fi off, which a later poll sees; switching it on again is a takeover.
         h.radios.switchByHand(wifi: false)
-        let afterOff = h.radios.readTimes.count
-        #expect(await h.wait { h.radios.readTimes.count >= afterOff + 2 })
+        #expect(await h.waitForReads(2))
         h.radios.switchByHand(wifi: true)
         #expect(await h.wait { h.service.saved?.wifi == RadioEntry(wasOn: false) })
         #expect(h.service.saved?.bluetooth == RadioEntry(wasOn: true)) // never seen off
@@ -886,8 +905,7 @@ final class Harness {
         h.lid.closed = true
         h.send(.lidClosed(causesSleep: false))
         await h.service.waitUntilIdle()
-        let before = h.radios.readTimes.count
-        #expect(await h.wait { h.radios.readTimes.count >= before + 2 }) // both radios seen off
+        #expect(await h.waitForReads(2)) // both radios seen off
         h.lid.closed = false
         h.send(.lidOpened)
         await h.service.waitUntilIdle()
@@ -896,25 +914,19 @@ final class Harness {
         h.lid.closed = true
         h.send(.lidClosed(causesSleep: false))
         await h.service.waitUntilIdle()
-        let again = h.radios.readTimes.count
-        #expect(await h.wait { h.radios.readTimes.count >= again + 4 })
+        #expect(await h.waitForReads(4))
         #expect(!h.log.contains("taken over"))
         #expect(h.service.saved?.wifi == RadioEntry(wasOn: true))
     }
 
     @Test func aPauseDoesNotStopTheTakeOver() async throws {
         // An active state from before the pause began, lid closed, Mac awake.
-        let h = try Harness(wifi: false, bluetooth: false, pause: .untilResume, takeOverFirstDelay: 0.2) { dir in
-            try StateStore(directory: dir).write(SavedState(
-                active: true, savedAt: Date(timeIntervalSince1970: 1_795_999_000), restoredAt: nil,
-                wifi: RadioEntry(wasOn: true), bluetooth: RadioEntry(wasOn: true), audio: []))
-        }
+        let h = try Harness(wifi: false, bluetooth: false, pause: .untilResume, takeOverFirstDelay: 0.2) { try StateStore(directory: $0).write(Self.cutShortState) }
         h.lid.closed = true
         h.service.start()
         await h.service.waitUntilIdle()
         // After a restart of the service nothing is known yet: the first poll has to see the radio off.
-        let before = h.radios.readTimes.count
-        #expect(await h.wait { h.radios.readTimes.count >= before + 2 })
+        #expect(await h.waitForReads(2))
         h.radios.switchByHand(wifi: true)
         #expect(await h.wait { h.service.saved?.wifi == RadioEntry(wasOn: false) })
     }

@@ -126,9 +126,9 @@ public enum Cli {
     }
 
     /// Writes the pause (`.none` is `resume`) and prints what it did.
-    public static func setPause(_ pause: Pause, now: Date = Date()) -> Int32 {
+    public static func setPause(_ pause: Pause) -> Int32 {
         SettingsStore(defaults: .standard).writePause(pause)
-        print(Commands.pauseConfirmation(pause, now: now))
+        print(Commands.pauseConfirmation(pause))
         return 0
     }
 

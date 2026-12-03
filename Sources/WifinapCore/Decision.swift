@@ -21,7 +21,8 @@ public struct Situation: Sendable {
     public var awake: Bool
     public var audioAvailable: Bool
     public var externalDisplays: Int
-    /// The Mac is powered from the mains (an unreadable source counts as battery). Only read with `onlyOnBattery`.
+    /// The raw reading: the Mac is powered from the mains (an unreadable source counts as battery).
+    /// `closingSuppressed` decides whether it matters (only with `onlyOnBattery`).
     public var onMains: Bool
     public var now: Date
     public var settings: Settings
@@ -67,7 +68,7 @@ public func decide(_ event: Event, _ s: Situation) -> [Action] {
     case .willSleep:
         // Also with `exemptClamshell`: the Mac sleeps anyway, and this catches missed lid messages.
         // Also with `onlyOnBattery` after the plug was pulled; on mains with the option it stays out.
-        return s.lidClosed && !active && !mainsExempt(s) ? closing(s) : []
+        return s.lidClosed && !active && !closingSuppressed(s) ? closing(s) : []
     case .lidOpened:
         // Without `HasPoweredOn` since `WillSleep`, a lid opened during a real wake still reports
         // reduced capabilities (no audio; `HasPoweredOn` follows about 0.2 s later). Full
@@ -92,19 +93,19 @@ public func decide(_ event: Event, _ s: Situation) -> [Action] {
 }
 
 private func closeUnlessExempt(_ s: Situation, causesSleep: Bool) -> [Action] {
-    if s.saved?.active == true || mainsExempt(s) { return [] }
+    if s.saved?.active == true || closingSuppressed(s) { return [] }
     if s.settings.exemptClamshell, s.externalDisplays > 0, !causesSleep { return [] }
     return closing(s)
 }
 
 /// Closing paths only; every restore ignores both exemptions. Also used by the caller that
-/// switches off again after a cut-short restore, so the rule exists once. `onMains` only counts
-/// with `onlyOnBattery`.
+/// switches off again after a cut-short restore, so the rule exists once. `onMains` is the raw
+/// reading; it only counts with `onlyOnBattery`, which is decided here and nowhere else.
 public func closingSuppressed(settings: Settings, onMains: Bool, now: Date) -> Bool {
     (settings.onlyOnBattery && onMains) || settings.pause.isActive(at: now)
 }
 
-private func mainsExempt(_ s: Situation) -> Bool {
+private func closingSuppressed(_ s: Situation) -> Bool {
     closingSuppressed(settings: s.settings, onMains: s.onMains, now: s.now)
 }
 

@@ -97,7 +97,7 @@ public enum Commands {
     }
 
     /// The line `pause` and `resume` print.
-    public static func pauseConfirmation(_ pause: Pause, now: Date, timeZone: TimeZone = .current) -> String {
+    public static func pauseConfirmation(_ pause: Pause, timeZone: TimeZone = .current) -> String {
         switch pause {
         case .none: "resumed"
         case .until(let end): "paused until \(time(end, timeZone))"
@@ -159,14 +159,13 @@ public enum Commands {
     public static func lastWifiFailure(_ output: String) -> String? {
         var found: String?
         for line in output.split(separator: "\n") {
-            if line.contains(" wifi on: read back ") || line.contains(" wifi off: read back ") {
-                found = nil
-            } else if line.contains(" wifi on failed: ") || line.contains(" wifi off failed: ") {
-                found = nil
-                if let marker = line.range(of: "setPower failed: ", options: .backwards) {
-                    let parts = line[marker.upperBound...].split(separator: " ")
-                    if parts.count == 2, Int(parts[1]) != nil { found = "\(parts[0]) \(parts[1])" }
-                }
+            let succeeded = line.contains(" wifi on: read back ") || line.contains(" wifi off: read back ")
+            let failed = line.contains(" wifi on failed: ") || line.contains(" wifi off failed: ")
+            guard succeeded || failed else { continue }
+            found = nil
+            if failed, let marker = line.range(of: "setPower failed: ", options: .backwards) {
+                let parts = line[marker.upperBound...].split(separator: " ")
+                if parts.count == 2, Int(parts[1]) != nil { found = "\(parts[0]) \(parts[1])" }
             }
         }
         return found

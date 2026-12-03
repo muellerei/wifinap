@@ -8,11 +8,18 @@ enum TimeBudget {
     static let muteLimit: TimeInterval = 0.3
     /// `setWiFi(false)` after `WillSleep` has arrived.
     static let wifiOffAfterWillSleep: TimeInterval = 0.7
+    /// Each radio read of the hand-switch check. Reads normally take tens of milliseconds
+    /// (measured); the check must not hold up a queued lid-open or wake, so both reads together
+    /// stay near 1 s.
+    static let handCheckReadLimit: TimeInterval = 0.5
     /// Deadline for the `WillSleep` acknowledgement.
     static let sleepDeadline: TimeInterval = 2
     /// Bluetooth "off" must end this long before the deadline.
     static let bluetoothMargin: TimeInterval = 0.1
     static let bluetoothMinimum: TimeInterval = 0.9
+    // `bluetoothLimit` is the whole budget for one Bluetooth switch. `switchBluetooth` first reads
+    // the permission and takes that time off this limit (floor 0.1 s), so the switch itself
+    // can get less than `bluetoothMinimum`.
 
     /// `sinceWillSleep` is `nil` without a `WillSleep` (clamshell, Dark Wake).
     static func wifiLimit(switchingOn: Bool, sinceWillSleep: TimeInterval?) -> TimeInterval {
