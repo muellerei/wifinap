@@ -96,7 +96,7 @@ When the lid opens, it switches on only what was on before, and puts the mute st
 
 With the lid closed and the Mac awake (clamshell), switching Wi-Fi or Bluetooth on by hand wins: wifinap notices within about 10 seconds, remembers the radio as taken over, and does not switch it on again when the lid opens. It only counts a radio as taken over after it has read "off" since the lid closed, so a switch-off that failed is not mistaken for your doing.
 
-If a Bluetooth headphone was the output, it is gone after Bluetooth goes off and the speakers become the output. Both are muted when the lid closes. A headphone that reconnects within ten minutes after the restore gets its sound back.
+If a Bluetooth headphone was the output, it is gone after Bluetooth goes off and the speakers become the output. Both are muted when the lid closes. A headphone that reconnects within ten minutes after the restore gets its sound back. In a test the headphone came back after 13 minutes with its volume and mute state unchanged: it keeps both itself, so wifinap had nothing to put back. macOS does not always reconnect a headphone that was switched off on its own, with or without wifinap (checked: it stayed unconnected without wifinap as well). If it does not come back, connect it in the Bluetooth menu.
 
 ## What it does not do
 
@@ -204,8 +204,9 @@ wifinap has been tried by hand on the setups below and on no others. It most lik
 | Mac | macOS | Date | What was tried |
 |---|---|---|---|
 | MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | Lid close and open on battery and with an external display, with and without Bluetooth headphones |
+| MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | After signing the program again: lid close and open; `onlyOnBattery` (on mains nothing is switched, on battery everything goes off and comes back); `pause 30m` and `resume`; a Bluetooth headphone that came back after 13 minutes |
 
-Pause, `onlyOnBattery` and the hand-switch check are covered by the automated tests; a hand test on a real Mac is still to do.
+The hand-switch check in clamshell mode is covered by the automated tests only; a hand test on a real Mac is still to do.
 
 **Would you try it?** macOS 13, 14, 26 and 27, Intel Macs and other MacBooks are the gaps, and every one of them would help. Any report is welcome, and so is a short "works on my Mac". Half-filled is fine. The form asks for the Mac model, the macOS version and the output of `wifinap status`, and takes a minute: [Works on my Mac](https://github.com/muellerei/wifinap/issues/new?template=works-on-my-mac.yml). Thank you!
 
