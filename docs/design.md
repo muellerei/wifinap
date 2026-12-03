@@ -68,6 +68,8 @@ Wi-Fi comes before Bluetooth so that a slow Bluetooth does not hold up the netwo
 
 If `WillSleep` arrives while a restore runs, the rest of it is dropped ("restore cut short" in the log). If the state is still active at that point, the sleep switches everything off again without a new `save`. If `finishRadios` had already run, the state is inactive and the normal close runs with a fresh save.
 
+The sleep is not held up for this. If a Bluetooth call of the restore is still running when the 2 s acknowledge timer fires, the Mac goes to sleep with the radios as they are, and the switch-off runs when the process gets time again, in the next wake. Bluetooth usually answers in about half a second, so this needs a Bluetooth call that hangs.
+
 ## Time limits
 
 | Call | Limit |
