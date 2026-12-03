@@ -100,7 +100,7 @@ If a Bluetooth headphone was the output, it is gone after Bluetooth goes off and
 
 ## What it does not do
 
-- It does not react to sleep with the lid open. Closing the lid is the trigger; if the Mac goes to idle sleep with the lid open, nothing is switched. (Sleep with the lid already closed counts as closing, see `exemptClamshell`.)
+- It does not react to sleep with the lid open. Closing the lid is the trigger; if the Mac goes to idle sleep with the lid open, nothing is switched. (Sleep with the lid already closed counts as closing, see `exemptClamshell`.) The same holds when another app puts the Mac to sleep: on the test Mac, AlDente Pro 1.40.2 did so seven times in two days, twice after the lid had been open again for a second. `pmset -g log | grep "Software Sleep pid="` shows which process asked for sleep.
 - It does not stop the Mac from waking up at night. See [Fewer night wakes](#fewer-night-wakes).
 - It does not switch anything on when the Mac wakes with the lid closed, whether for maintenance or because a notification turned the display on.
 - It has no menu bar icon and no window. It needs no administrator rights and makes no network connections.
