@@ -124,6 +124,11 @@ final class RecordingLog: RunLogger, @unchecked Sendable {
 final class FakeLid: @unchecked Sendable {
     private let lock = NSLock()
     private var _closed = false
+    private var _onMains = false
+    var onMains: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _onMains }
+        set { lock.lock(); _onMains = newValue; lock.unlock() }
+    }
     private var _audioAvailable = true
     var audioAvailable: Bool {
         get { lock.lock(); defer { lock.unlock() }; return _audioAvailable }
@@ -145,7 +150,7 @@ final class Harness {
     let service: RunService
     var acknowledgements = 0
 
-    init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false,
+    init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false, onlyOnBattery: Bool = false,
          wifiRetryDelay: TimeInterval = 0.05,
          prepare: (URL) throws -> Void = { _ in }) throws {
         dir = FileManager.default.temporaryDirectory
@@ -159,7 +164,8 @@ final class Harness {
             externalDisplays: { 0 }, audioAvailable: { lid.audioAvailable },
             now: { Date(timeIntervalSince1970: 1_796_000_000) },
             uptime: { ProcessInfo.processInfo.systemUptime },
-            settings: { Settings(keepMuted: keepMuted) })
+            settings: { Settings(keepMuted: keepMuted, onlyOnBattery: onlyOnBattery) },
+            onMains: { lid.onMains })
         service = RunService(radios: radios, audio: audio, store: StateStore(directory: dir), environment: env, log: log,
                              sleepDeadline: sleepDeadline, wifiRetryDelay: wifiRetryDelay)
         service.acknowledgeWillSleep = { [unowned self] in acknowledgements += 1 }
@@ -468,6 +474,30 @@ final class Harness {
         h.send(.lidOpened)
         await h.service.waitUntilIdle()
         #expect(h.audio.restoredCalls.isEmpty)
+    }
+
+    @Test func onlyOnBatterySwitchesNothingOnMainsUntilTheMacSleepsOnBattery() async throws {
+        let h = try Harness(onlyOnBattery: true)
+        h.lid.onMains = true
+        h.lid.closed = true
+        h.send(.lidClosed(causesSleep: true))
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls.isEmpty)
+        #expect(try h.store.read() == nil)
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls.isEmpty)
+        // Plug pulled with the lid closed, then the Mac sleeps: switch off.
+        h.lid.onMains = false
+        h.send(.willSleep)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls == ["wifi off", "bluetooth off"])
+        // Restore does not depend on the power source.
+        h.lid.onMains = true
+        h.lid.closed = false
+        h.send(.hasPoweredOn)
+        await h.service.waitUntilIdle()
+        #expect(h.radios.calls.suffix(2) == ["wifi on", "bluetooth on"])
     }
 
     @Test func quickCloseAndOpenRunsOneAfterTheOtherAndEndsAsItStarted() async throws {

@@ -40,8 +40,8 @@ import Testing
     }
 
     @Test func linesShowEveryKeyWithItsValue() {
-        let settings = Settings(exemptClamshell: true, keepMuted: false)
-        #expect(Commands.lines(settings) == ["exemptClamshell: true", "keepMuted: false"])
+        let settings = Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true)
+        #expect(Commands.lines(settings) == ["exemptClamshell: true", "keepMuted: false", "onlyOnBattery: true"])
     }
 
     @Test func settingsSubscriptReadsAndWritesTheMatchingField() {
@@ -49,6 +49,9 @@ import Testing
         settings[.keepMuted] = true
         #expect(settings == Settings(exemptClamshell: false, keepMuted: true))
         #expect(settings[.exemptClamshell] == false)
+        settings[.onlyOnBattery] = true
+        #expect(settings == Settings(exemptClamshell: false, keepMuted: true, onlyOnBattery: true))
+        #expect(settings[.onlyOnBattery] == true)
     }
 }
 
@@ -57,14 +60,14 @@ import Testing
 
     func snapshot(running: Bool = true, saved: SavedStatus = .none) -> StatusSnapshot {
         StatusSnapshot(serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
-                       bluetoothMissingReason: nil, saved: saved, settings: Settings(exemptClamshell: true, keepMuted: false))
+                       bluetoothMissingReason: nil, saved: saved, settings: Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true))
     }
 
     @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {
         let text = Commands.statusText(snapshot(), log: .lines(["line one", "line two"]))
         #expect(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) == [
             "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none",
-            "exemptClamshell: true", "keepMuted: false", "", "line one", "line two",
+            "exemptClamshell: true", "keepMuted: false", "onlyOnBattery: true", "", "line one", "line two",
         ])
     }
 

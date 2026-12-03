@@ -4,6 +4,7 @@ import Foundation
 public enum SettingKey: String, CaseIterable, Sendable {
     case exemptClamshell
     case keepMuted
+    case onlyOnBattery
 }
 
 extension Settings {
@@ -12,12 +13,14 @@ extension Settings {
             switch key {
             case .exemptClamshell: exemptClamshell
             case .keepMuted: keepMuted
+            case .onlyOnBattery: onlyOnBattery
             }
         }
         set {
             switch key {
             case .exemptClamshell: exemptClamshell = newValue
             case .keepMuted: keepMuted = newValue
+            case .onlyOnBattery: onlyOnBattery = newValue
             }
         }
     }

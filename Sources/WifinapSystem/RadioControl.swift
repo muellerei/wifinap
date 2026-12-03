@@ -32,6 +32,8 @@ struct RunEnvironment: Sendable {
     var uptime: @Sendable () -> TimeInterval
     /// Options; read at every event.
     var settings: @Sendable () -> Settings
+    /// Powered from the mains; read at every event.
+    var onMains: @Sendable () -> Bool = { false }
 
     static let system = RunEnvironment(
         lid: { Lid.read() },
@@ -39,5 +41,6 @@ struct RunEnvironment: Sendable {
         audioAvailable: { Capabilities.audioAvailable() },
         now: { Date() },
         uptime: { ProcessInfo.processInfo.systemUptime },
-        settings: { SettingsStore(defaults: .standard).read() })
+        settings: { SettingsStore(defaults: .standard).read() },
+        onMains: { PowerSource.onMains() })
 }

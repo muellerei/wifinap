@@ -25,6 +25,9 @@ import WifinapCore
         store.write(.exemptClamshell, true)
         store.write(.keepMuted, false)
         #expect(store.read() == Settings(exemptClamshell: true, keepMuted: false))
+        store.write(.onlyOnBattery, true)
+        #expect(store.read() == Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true))
+        #expect(defaults.object(forKey: "onlyOnBattery") as? Bool == true)
     }
 
     @Test func writesUnderTheKeyNamesOfTheDocumentedDomain() throws {

@@ -166,7 +166,8 @@ final class RunService {
             let situation = Situation(
                 lidClosed: lidClosed, causesSleep: lid?.causesSleep ?? true, awake: work.awake,
                 audioAvailable: audioAvailable, externalDisplays: env.externalDisplays(),
-                now: now, settings: settings, saved: saved, current: current)
+                now: now, settings: settings, saved: saved, current: current,
+                onMains: settings.onlyOnBattery && env.onMains())
             actions = decide(work.event, situation)
             if !audioAvailable, actions.contains(where: \.isSave) {
                 log.notice("audio skipped: not available now (dark wake)")

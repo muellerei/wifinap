@@ -199,7 +199,7 @@ final class Holder: @unchecked Sendable {
 
 @Suite struct StatusReaderTests {
     func reader(dir: URL, runner: FakeRunner, now: Date = Date(timeIntervalSince1970: 1_796_000_000)) -> StatusReader {
-        StatusReader(directory: dir, runner: runner, settings: { Settings(exemptClamshell: false, keepMuted: true) },
+        StatusReader(directory: dir, runner: runner, settings: { Settings(exemptClamshell: false, keepMuted: true, onlyOnBattery: true) },
                      lid: { .open }, wifi: { .on }, bluetooth: { (.off, nil) }, now: { now })
     }
 
@@ -208,6 +208,7 @@ final class Holder: @unchecked Sendable {
         let text = reader(dir: dir, runner: FakeRunner()).text()
         #expect(text.hasPrefix("service: not running\nlid: open\nwifi: on\nbluetooth: off\nsaved: none\n"))
         #expect(text.contains("keepMuted: true"))
+        #expect(text.contains("onlyOnBattery: true"))
     }
 
     @Test func showsAdministratorNoteAndLastWifiFailureFromTheWholeLog() throws {

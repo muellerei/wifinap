@@ -21,6 +21,8 @@ public struct Situation: Sendable {
     public var awake: Bool
     public var audioAvailable: Bool
     public var externalDisplays: Int
+    /// The Mac is powered from the mains (an unreadable source counts as battery). Only read with `onlyOnBattery`.
+    public var onMains: Bool
     public var now: Date
     public var settings: Settings
     public var saved: SavedState?
@@ -28,12 +30,13 @@ public struct Situation: Sendable {
 
     public init(lidClosed: Bool, causesSleep: Bool, awake: Bool, audioAvailable: Bool,
                 externalDisplays: Int, now: Date, settings: Settings,
-                saved: SavedState?, current: RadioState) {
+                saved: SavedState?, current: RadioState, onMains: Bool = false) {
         self.lidClosed = lidClosed
         self.causesSleep = causesSleep
         self.awake = awake
         self.audioAvailable = audioAvailable
         self.externalDisplays = externalDisplays
+        self.onMains = onMains
         self.now = now
         self.settings = settings
         self.saved = saved
@@ -63,7 +66,8 @@ public func decide(_ event: Event, _ s: Situation) -> [Action] {
         return []
     case .willSleep:
         // Also with `exemptClamshell`: the Mac sleeps anyway, and this catches missed lid messages.
-        return s.lidClosed && !active ? closing(s) : []
+        // Also with `onlyOnBattery` after the plug was pulled; on mains with the option it stays out.
+        return s.lidClosed && !active && !mainsExempt(s) ? closing(s) : []
     case .lidOpened:
         // Without `HasPoweredOn` since `WillSleep`, a lid opened during a real wake still reports
         // reduced capabilities (no audio; `HasPoweredOn` follows about 0.2 s later). Full
@@ -88,9 +92,13 @@ public func decide(_ event: Event, _ s: Situation) -> [Action] {
 }
 
 private func closeUnlessExempt(_ s: Situation, causesSleep: Bool) -> [Action] {
-    if s.saved?.active == true { return [] }
+    if s.saved?.active == true || mainsExempt(s) { return [] }
     if s.settings.exemptClamshell, s.externalDisplays > 0, !causesSleep { return [] }
     return closing(s)
+}
+
+private func mainsExempt(_ s: Situation) -> Bool {
+    s.settings.onlyOnBattery && s.onMains
 }
 
 private func entry(_ reading: RadioReading) -> RadioEntry? {

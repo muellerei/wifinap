@@ -16,12 +16,12 @@ private func makeSituation(
     externalDisplays: Int = 0, settings: Settings = Settings(),
     saved: SavedState? = nil,
     wifi: RadioReading = .on, bluetooth: RadioReading = .on,
-    audioAvailable: Bool = true, audio: [AudioDevice] = [], at time: Date = now
+    audioAvailable: Bool = true, audio: [AudioDevice] = [], onMains: Bool = false, at time: Date = now
 ) -> Situation {
     Situation(lidClosed: lidClosed, causesSleep: causesSleep, awake: awake,
               audioAvailable: audioAvailable, externalDisplays: externalDisplays, now: time,
               settings: settings, saved: saved,
-              current: RadioState(wifi: wifi, bluetooth: bluetooth, audio: audio))
+              current: RadioState(wifi: wifi, bluetooth: bluetooth, audio: audio), onMains: onMains)
 }
 
 private func closing(wifi: RadioEntry? = RadioEntry(wasOn: true),
@@ -103,6 +103,50 @@ private func restoredState(audio: [AudioEntry], restoredAt: Date) -> SavedState 
         let s = makeSituation(lidClosed: true, causesSleep: false, externalDisplays: 1,
                           settings: Settings(exemptClamshell: true))
         #expect(decide(.willSleep, s) == closing())
+    }
+
+    // MARK: onlyOnBattery
+
+    private let batteryOnly = Settings(onlyOnBattery: true)
+
+    @Test func mainsWithOptionLidClosedSwitchesNothing() {
+        let s = makeSituation(lidClosed: true, settings: batteryOnly, onMains: true)
+        #expect(decide(.lidClosed(causesSleep: true), s).isEmpty)
+    }
+
+    @Test func batteryWithOptionLidClosedCloses() {
+        let s = makeSituation(lidClosed: true, settings: batteryOnly, onMains: false)
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing())
+    }
+
+    @Test func mainsWithoutOptionLidClosedCloses() {
+        let s = makeSituation(lidClosed: true, onMains: true)
+        #expect(decide(.lidClosed(causesSleep: true), s) == closing())
+    }
+
+    @Test func mainsWithOptionWillSleepSwitchesNothing() {
+        let s = makeSituation(lidClosed: true, settings: batteryOnly, onMains: true)
+        #expect(decide(.willSleep, s).isEmpty)
+    }
+
+    @Test func willSleepAfterUnplugClosesEvenThoughTheLidMessageWasIgnored() {
+        // Lid closed on mains (nothing switched), then unplugged; the Mac sleeps.
+        let s = makeSituation(lidClosed: true, settings: batteryOnly, onMains: false)
+        #expect(decide(.willSleep, s) == closing())
+    }
+
+    @Test func restoreIgnoresThePowerSource() {
+        let state = activeState()
+        for onMains in [true, false] {
+            let s = makeSituation(settings: batteryOnly, saved: state, onMains: onMains)
+            #expect(decide(.hasPoweredOn, s) == [.setWiFi(true), .setBluetooth(true),
+                                                 .finishRadios(restoredAt: now), .deleteSaved])
+        }
+    }
+
+    @Test func startedWithLidClosedOnMainsWithOptionSwitchesNothing() {
+        let s = makeSituation(lidClosed: true, settings: batteryOnly, onMains: true)
+        #expect(decide(.started, s).isEmpty)
     }
 
     @Test(arguments: [(1, false, true), (0, false, false), (1, true, false)])
