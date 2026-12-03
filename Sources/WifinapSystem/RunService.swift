@@ -7,7 +7,8 @@ import WifinapCore
 @MainActor
 final class RunService {
     private struct Work {
-        var event: Event
+        /// `nil` is a hand-switch check (see `takeOverCheck`): no power event, same queue.
+        var event: Event?
         /// `awake` as it was when the event arrived.
         var awake: Bool
         var warmUp = false
@@ -20,6 +21,8 @@ final class RunService {
     private let log: RunLogger
     private let sleepDeadline: TimeInterval
     private let wifiRetryDelay: TimeInterval
+    private let takeOverFirstDelay: TimeInterval
+    private let takeOverInterval: TimeInterval
 
     /// Confirms a pending `WillSleep` (set by the code that owns `PowerEvents`).
     var acknowledgeWillSleep: @MainActor () -> Void = {}
@@ -35,10 +38,14 @@ final class RunService {
     private var executingRestore = false
     private var abortRestore = false
     private var forceOffAfterAbort = false
+    private var takeOverTimer: Task<Void, Never>?
 
     init(radios: RadioControl, audio: AudioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
-         sleepDeadline: TimeInterval = TimeBudget.sleepDeadline, wifiRetryDelay: TimeInterval = 2) {
+         sleepDeadline: TimeInterval = TimeBudget.sleepDeadline, wifiRetryDelay: TimeInterval = 2,
+         takeOverFirstDelay: TimeInterval = 10, takeOverInterval: TimeInterval = 10) {
         self.wifiRetryDelay = wifiRetryDelay
+        self.takeOverFirstDelay = takeOverFirstDelay
+        self.takeOverInterval = takeOverInterval
         self.radios = radios
         self.audio = audio
         self.store = store
@@ -72,6 +79,7 @@ final class RunService {
             return // already acknowledged by `PowerEvents`; `decide` has nothing to do
         case .willSleep:
             awake = false
+            stopTakeOverTimer()
             willSleepAt = env.uptime()
             startAcknowledgeTimer()
             if executingRestore { abortRestore = true }
@@ -97,6 +105,7 @@ final class RunService {
         worker = Task { @MainActor [self] in
             while !pending.isEmpty {
                 await process(pending.removeFirst())
+                updateTakeOverTimer()
             }
             worker = nil
             // The queue is empty: let the system sleep now instead of at the deadline.
@@ -131,6 +140,10 @@ final class RunService {
     // MARK: - One event
 
     private func process(_ work: Work) async {
+        guard let event = work.event else {
+            await takeOverCheck()
+            return
+        }
         if work.warmUp {
             let reading = await offload { [radios] in radios.readBluetooth(timeout: TimeBudget.adapterLimit) }
             log.notice("bluetooth warm-up read: \(reading)")
@@ -144,8 +157,8 @@ final class RunService {
 
         var actions: [Action]
         let forceOff = forceOffAfterAbort && saved?.active == true
-        if case .willSleep = work.event { forceOffAfterAbort = false }
-        if case .willSleep = work.event, forceOff {
+        if case .willSleep = event { forceOffAfterAbort = false }
+        if case .willSleep = event, forceOff {
             // A restore was cut short by this sleep before `finishRadios`: switch off again, without
             // a new `save`. The saved state is still active, so `decide` would return nothing.
             // (After `finishRadios` it is inactive, and `decide` closes with a full `save`.)
@@ -157,9 +170,9 @@ final class RunService {
             }
         } else {
             let now = env.now()
-            let closing = needsCurrent(work.event, lidClosed: lidClosed)
+            let closing = needsCurrent(event, lidClosed: lidClosed)
             var wantAudio = false
-            if !settings.keepMuted && !work.event.isAudioDeviceAdded {
+            if !settings.keepMuted && !event.isAudioDeviceAdded {
                 wantAudio = (closing && audioAvailable) || saved?.openAudio(now: now).isEmpty == false
             }
             let current = await readCurrent(radios: closing, audio: wantAudio)
@@ -168,12 +181,12 @@ final class RunService {
                 audioAvailable: audioAvailable, externalDisplays: env.externalDisplays(),
                 now: now, settings: settings, saved: saved, current: current,
                 onMains: settings.onlyOnBattery && env.onMains())
-            actions = decide(work.event, situation)
+            actions = decide(event, situation)
             if !audioAvailable, actions.contains(where: \.isSave) {
                 log.notice("audio skipped: not available now (dark wake)")
             }
         }
-        log.notice("event \(Self.describe(work.event)): \(actions.map(Self.describe).joined(separator: ", "))")
+        log.notice("event \(Self.describe(event)): \(actions.map(Self.describe).joined(separator: ", "))")
         await execute(actions)
     }
 
@@ -199,6 +212,56 @@ final class RunService {
             state.audio = await timedCall(limit: TimeBudget.muteLimit) { [audio] in audio.outputDevices() } ?? []
         }
         return state
+    }
+
+    // MARK: - Hand switching in clamshell mode
+
+    /// The poll runs only while the Mac is awake with the lid closed and the saved state active
+    /// (clamshell with an external display): there the user can switch a radio by hand. Asleep
+    /// nothing runs, so it never wakes the Mac. The first read comes a full delay after the
+    /// close has finished, because a radio that wifinap just switched off can still read "on" for a moment.
+    private func updateTakeOverTimer() {
+        guard awake, saved?.active == true, env.lid()?.closed == true else {
+            stopTakeOverTimer()
+            return
+        }
+        guard takeOverTimer == nil else { return }
+        let first = takeOverFirstDelay
+        let interval = takeOverInterval
+        takeOverTimer = Task { @MainActor [weak self] in
+            var delay = first
+            while true {
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+                guard let self else { return }
+                self.enqueueTakeOverCheck()
+                delay = interval
+            }
+        }
+    }
+
+    private func stopTakeOverTimer() {
+        takeOverTimer?.cancel()
+        takeOverTimer = nil
+    }
+
+    private func enqueueTakeOverCheck() {
+        guard !pending.contains(where: { $0.event == nil }) else { return }
+        pending.append(Work(event: nil, awake: awake))
+        drain()
+    }
+
+    /// Runs on the queue, so never beside a close or a restore. Checks the conditions again: the
+    /// check may have waited behind an event that changed them.
+    private func takeOverCheck() async {
+        guard awake, let current = saved, current.active, env.lid()?.closed == true,
+              current.wifi?.wasOn == true || current.bluetooth?.wasOn == true else { return }
+        let reading = await readCurrent(radios: true, audio: false)
+        // Re-read after the await: a `WillSleep` may have come in meanwhile.
+        guard awake, let latest = saved, let taken = takeOver(latest, current: reading) else { return }
+        saved = taken.state
+        await persist("update") { [store] in try store.write(taken.state) }
+        if taken.wifi { log.notice("wifi taken over by hand: switched on while closed, a restore leaves it alone") }
+        if taken.bluetooth { log.notice("bluetooth taken over by hand: switched on while closed, a restore leaves it alone") }
     }
 
     // MARK: - Actions

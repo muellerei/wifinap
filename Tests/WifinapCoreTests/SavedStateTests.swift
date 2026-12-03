@@ -83,3 +83,38 @@ import Testing
         #expect(done.savedAt == t0)
     }
 }
+
+@Suite struct TakeOverTests {
+    private func state(active: Bool = true, wifi: Bool?? = .some(true), bluetooth: Bool?? = .some(true)) -> SavedState {
+        SavedState(active: active, savedAt: Date(timeIntervalSince1970: 1_796_000_000), restoredAt: nil,
+                   wifi: wifi.map { RadioEntry(wasOn: $0) }, bluetooth: bluetooth.map { RadioEntry(wasOn: $0) }, audio: [])
+    }
+
+    @Test func aRadioReadingOnThatWasOnBecomesTheUsers() {
+        let result = takeOver(state(), current: RadioState(wifi: .on, bluetooth: .off))
+        #expect(result?.wifi == true)
+        #expect(result?.bluetooth == false)
+        #expect(result?.state.wifi == RadioEntry(wasOn: false))
+        #expect(result?.state.bluetooth == RadioEntry(wasOn: true))
+    }
+
+    @Test func bothRadiosCanBeTakenOverTogether() {
+        let result = takeOver(state(), current: RadioState(wifi: .on, bluetooth: .on))
+        #expect(result?.state.wifi == RadioEntry(wasOn: false))
+        #expect(result?.state.bluetooth == RadioEntry(wasOn: false))
+    }
+
+    @Test(arguments: [RadioReading.off, .unreadable, .missing])
+    func anythingButOnChangesNothing(reading: RadioReading) {
+        #expect(takeOver(state(), current: RadioState(wifi: reading, bluetooth: reading)) == nil)
+    }
+
+    @Test func aRadioThatWasNotOnOrUnknownIsLeftAlone() {
+        #expect(takeOver(state(wifi: false, bluetooth: .some(nil)), current: RadioState(wifi: .on, bluetooth: .on)) == nil)
+        #expect(takeOver(state(wifi: nil, bluetooth: .none), current: RadioState(wifi: .on, bluetooth: .on)) == nil)
+    }
+
+    @Test func anInactiveStateIsNeverTakenOver() {
+        #expect(takeOver(state(active: false), current: RadioState(wifi: .on, bluetooth: .on)) == nil)
+    }
+}

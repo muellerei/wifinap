@@ -139,3 +139,24 @@ public struct SavedState: Codable, Sendable, Equatable {
         return copy
     }
 }
+
+/// The result of `takeOver`: the new saved state and which radios the user took over.
+public struct TakeOver: Sendable, Equatable {
+    public var state: SavedState
+    public var wifi: Bool
+    public var bluetooth: Bool
+}
+
+/// The user switched a radio on by hand while it was off by wifinap's doing: it reads "on" but the
+/// saved state says it was on before the lid closed. The radio then belongs to the user, so its
+/// `wasOn` becomes `false` and a restore leaves it alone. Only a clear "on" counts; unreadable or
+/// missing readings change nothing. `nil` when nothing was taken over (or the state is not active).
+public func takeOver(_ saved: SavedState, current: RadioState) -> TakeOver? {
+    guard saved.active else { return nil }
+    var next = saved
+    let wifi = saved.wifi?.wasOn == true && current.wifi == .on
+    let bluetooth = saved.bluetooth?.wasOn == true && current.bluetooth == .on
+    if wifi { next.wifi = RadioEntry(wasOn: false) }
+    if bluetooth { next.bluetooth = RadioEntry(wasOn: false) }
+    return wifi || bluetooth ? TakeOver(state: next, wifi: wifi, bluetooth: bluetooth) : nil
+}
