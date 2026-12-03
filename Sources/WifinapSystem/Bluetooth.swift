@@ -10,8 +10,12 @@ public final class Bluetooth: Sendable {
     public static let defaultGetSymbol = "IOBluetoothPreferenceGetControllerPowerState"
     public static let defaultSetSymbol = "IOBluetoothPreferenceSetControllerPowerState"
 
-    private typealias GetFunction = @convention(c) () -> Int32
-    private typealias SetFunction = @convention(c) (Int32) -> Void
+    typealias GetFunction = @Sendable () -> Int32
+    typealias SetFunction = @Sendable (Int32) -> Void
+    private typealias CGetFunction = @convention(c) () -> Int32
+    private typealias CSetFunction = @convention(c) (Int32) -> Void
+    /// Interval between read-backs while waiting for a switch to take effect.
+    static let pollInterval: TimeInterval = 0.05
 
     private let getFunction: GetFunction?
     private let setFunction: SetFunction?
@@ -24,8 +28,24 @@ public final class Bluetooth: Sendable {
             guard let handle, let symbol = dlsym(handle, name) else { return nil }
             return unsafeBitCast(symbol, to: type)
         }
-        getFunction = load(getSymbol, as: GetFunction.self)
-        setFunction = load(setSymbol, as: SetFunction.self)
+        let cGet = load(getSymbol, as: CGetFunction.self)
+        let cSet = load(setSymbol, as: CSetFunction.self)
+        if let cGet {
+            getFunction = { cGet() }
+        } else {
+            getFunction = nil
+        }
+        if let cSet {
+            setFunction = { cSet($0) }
+        } else {
+            setFunction = nil
+        }
+    }
+
+    /// Takes the controller functions directly; for tests.
+    init(get: GetFunction?, set: SetFunction?) {
+        getFunction = get
+        setFunction = set
     }
 
     public var available: Bool { getFunction != nil && setFunction != nil }
@@ -57,7 +77,9 @@ public final class Bluetooth: Sendable {
         return Bluetooth.reading(raw)
     }
 
-    /// Switches and reads back. Switching on that does not show "on" gets one more try after
+    /// Switches, then reads the state every `pollInterval` until it matches or `timeout` ends the
+    /// attempt: the controller applies the change asynchronously, so an immediate read-back still
+    /// shows the old state. Switching on that does not show "on" gets one more try after
     /// `retryDelay` (a cold start of Bluetooth takes about 3 s); the time limit applies per attempt.
     public func set(_ on: Bool, timeout: TimeInterval = Bluetooth.defaultTimeout,
                     retryDelay: TimeInterval = 2) -> SwitchResult {
@@ -72,12 +94,23 @@ public final class Bluetooth: Sendable {
         repeat {
             if attempts > 0 { Thread.sleep(forTimeInterval: retryDelay) }
             attempts += 1
-            let raw = run(timeout: timeout) { () -> Int32 in
+            let deadline = Date().addingTimeInterval(timeout)
+            let first = run(timeout: timeout) { () -> Int32 in
                 setFunction(value)
                 return getFunction()
             }
-            timedOut = raw == nil
-            reading = raw.map(Bluetooth.reading) ?? .unreadable
+            timedOut = first == nil
+            reading = first.map(Bluetooth.reading) ?? .unreadable
+            while !timedOut, reading != wanted {
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 { break }
+                Thread.sleep(forTimeInterval: min(Bluetooth.pollInterval, remaining))
+                let left = deadline.timeIntervalSinceNow
+                if left <= 0 { break }
+                let raw = run(timeout: left) { getFunction() }
+                timedOut = raw == nil
+                reading = raw.map(Bluetooth.reading) ?? .unreadable
+            }
         } while on && reading != wanted && attempts < 2
         let ok = reading == wanted
         let error: String?
