@@ -187,7 +187,7 @@ final class Holder: @unchecked Sendable {
 @Suite struct StatusReaderTests {
     func reader(dir: URL, runner: FakeRunner, now: Date = Date(timeIntervalSince1970: 1_796_000_000)) -> StatusReader {
         StatusReader(directory: dir, runner: runner, settings: { Settings(exemptClamshell: false, keepMuted: true) },
-                     lid: { .open }, wifi: { .on }, bluetooth: { .off }, now: { now })
+                     lid: { .open }, wifi: { .on }, bluetooth: { (.off, nil) }, now: { now })
     }
 
     @Test func showsServiceNotRunningWithoutALockHolder() throws {
@@ -195,6 +195,13 @@ final class Holder: @unchecked Sendable {
         let text = reader(dir: dir, runner: FakeRunner()).text()
         #expect(text.hasPrefix("service: not running\nlid: open\nwifi: on\nbluetooth: off\nsaved: none\n"))
         #expect(text.contains("keepMuted: true"))
+    }
+
+    @Test func showsWhyBluetoothIsMissing() throws {
+        let dir = Paths.supportDirectory(home: try tempHome().path)
+        var r = reader(dir: dir, runner: FakeRunner())
+        r.bluetooth = { (.missing, .unexpectedAnswer) }
+        #expect(r.text().contains("\nbluetooth: missing (unexpected answer from control function)\n"))
     }
 
     @Test func showsServiceRunningWhileTheLockIsHeld() throws {

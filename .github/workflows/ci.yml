@@ -6,8 +6,27 @@ on:
 
 jobs:
   test:
-    runs-on: macos-15
+    # Pinned images, not the floating latest label: an image change must not alter the build unnoticed.
+    # A newer macOS joins as its own row once GitHub offers it.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: swift build
+      - name: macOS version
+        run: sw_vers
+      - run: swift build -c release
       - run: swift test
+      - name: Locate release binaries
+        run: echo "BIN=$(swift build -c release --show-bin-path)" >> "$GITHUB_ENV"
+      - name: Embedded Info.plist is present in wifinap
+        run: otool -P "$BIN/wifinap" | grep -q NSBluetoothAlwaysUsageDescription
+      - name: Control check, wifinap-probe has no embedded Info.plist
+        run: |
+          if otool -P "$BIN/wifinap-probe" | grep -q NSBluetoothAlwaysUsageDescription; then
+            exit 1
+          fi
+      - name: Private Bluetooth functions are still there
+        run: '"$BIN/wifinap-probe" bluetooth check'

@@ -13,7 +13,9 @@ First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery an
 - Sleep is never held up: wifinap confirms the system's sleep request as soon as its work is done and after two seconds at the latest, even if Bluetooth does not answer.
 - `wifinap install`, `uninstall [--purge]`, `status` and `config`, and `make install`. `uninstall` restores what is remembered before it removes anything, and never switches anything off.
 - Options `exemptClamshell` and `keepMuted`.
-- `wifinap-probe`, a separate program for checking the adapters on a real Mac. It is built with the package and not installed.
+- `wifinap-probe`, a separate program for checking the adapters on a real Mac. It is built with the package and not installed. `wifinap-probe bluetooth check` looks up the private Bluetooth functions without calling them (exit 0 when both are found, 1 otherwise).
+- `wifinap status` says why Bluetooth reads `missing`: `control function not found` or `unexpected answer from control function`.
+- CI on pinned `macos-15` and `macos-26` images. It builds in release mode, runs the tests, checks that the embedded `Info.plist` is in `wifinap` and not in `wifinap-probe`, and that the Bluetooth functions can be found.
 - Wi-Fi is switched through CoreWLAN on the interface CoreWLAN reports, never through the network service switch (`networksetup -setnetworkserviceenabled`), which switches a network service and not the radio.
 - A `README.md` section on why the Mac still wakes at night, with the ways to reduce it and what was measured.
 

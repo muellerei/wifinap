@@ -39,10 +39,11 @@ swift build -c release
 .build/release/wifinap-probe events                  # print lid and power notifications as they arrive
 .build/release/wifinap-probe wifi read               # also: on, off
 .build/release/wifinap-probe bluetooth read          # also: on, off
+.build/release/wifinap-probe bluetooth check         # look the private Bluetooth functions up, call nothing
 .build/release/wifinap-probe audio list              # also: mute, restore
 ```
 
-`events` and the `read` and `list` forms only look. `on`, `off`, `mute` and `restore` really switch your radios and sound, so run them at a moment when that suits you. A bug report that says "the probe shows X on my Mac" is a good one.
+`events`, `bluetooth check` and the `read` and `list` forms only look. `on`, `off`, `mute` and `restore` really switch your radios and sound, so run them at a moment when that suits you. A bug report that says "the probe shows X on my Mac" is a good one.
 
 ## What makes a change easy to merge
 

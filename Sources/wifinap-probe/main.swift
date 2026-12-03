@@ -8,6 +8,7 @@ let usage = """
 usage: wifinap-probe events
        wifinap-probe wifi on|off|read
        wifinap-probe bluetooth on|off|read [--get-symbol NAME]
+       wifinap-probe bluetooth check [--get-symbol NAME] [--set-symbol NAME]
        wifinap-probe audio list|mute|restore
 """
 
@@ -20,8 +21,24 @@ func milliseconds(since start: Date) -> Int { Int(Date().timeIntervalSince(start
 
 let args = Array(CommandLine.arguments.dropFirst())
 
+/// Value after `flag`, or `value` when the flag is absent. A flag without a value is a usage error.
+func symbol(_ flag: String, default value: String) -> String {
+    guard let i = args.firstIndex(of: flag) else { return value }
+    guard i + 1 < args.count else { fail(usage, code: 2) }
+    return args[i + 1]
+}
+
+if args.first == "bluetooth", args.count >= 2, args[1] == "check" {
+    let found = Bluetooth.check(getSymbol: symbol("--get-symbol", default: Bluetooth.defaultGetSymbol),
+                                setSymbol: symbol("--set-symbol", default: Bluetooth.defaultSetSymbol))
+    let line = Bluetooth.checkLine(get: found.get, set: found.set)
+    print(line.text)
+    exit(line.exitCode)
+}
+
 if args.first == "wifi" || args.first == "bluetooth" {
     guard args.count >= 2, ["on", "off", "read"].contains(args[1]) else { fail(usage, code: 2) }
+    if args.contains("--set-symbol") { fail(usage, code: 2) }
     let start = Date()
     if args[0] == "wifi" {
         if args[1] == "read" {
@@ -31,9 +48,7 @@ if args.first == "wifi" || args.first == "bluetooth" {
             print("wifi \(args[1]): reading=\(r.reading) succeeded=\(r.succeeded) attempts=\(r.attempts) error=\(r.error ?? "-") \(milliseconds(since: start)) ms")
         }
     } else {
-        var getSymbol = Bluetooth.defaultGetSymbol
-        if let i = args.firstIndex(of: "--get-symbol"), i + 1 < args.count { getSymbol = args[i + 1] }
-        let bluetooth = Bluetooth(getSymbol: getSymbol)
+        let bluetooth = Bluetooth(getSymbol: symbol("--get-symbol", default: Bluetooth.defaultGetSymbol))
         if args[1] == "read" {
             print("bluetooth read: \(bluetooth.read()) \(milliseconds(since: start)) ms")
         } else {

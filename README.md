@@ -103,6 +103,8 @@ An unknown option name or a value other than `true` or `false` prints a message 
 | `saved` | `none`; `active since <time>, open audio entries: <n>` while the lid is closed; `inactive since <time>, …` after a restore while sound entries are still waiting (entries that expire after ten minutes stay until the next lid close); `unreadable (…)` for a damaged file |
 | `exemptClamshell`, `keepMuted` | the options |
 
+When Bluetooth reads `missing`, the line says why. `bluetooth: missing (control function not found)` means the system no longer offers the private function wifinap uses to switch Bluetooth, so wifinap leaves Bluetooth alone; Wi-Fi and sound are still switched. `bluetooth: missing (unexpected answer from control function)` means the function exists but answered something wifinap does not know. In both cases, please open an issue with your macOS version.
+
 The log lines come from `/usr/bin/log show` for the subsystem `net.muellerei.wifinap`. If your account is not allowed to read them, `status` shows everything else and prints the command to run with `sudo`. The same lines are available by hand:
 
 ```bash
@@ -121,7 +123,7 @@ The program file stays where `make install` put it; delete it from the `bin` fol
 
 ## Limits
 
-- **Tested only on macOS 15.7.3.** macOS 26 and 27 have not been tried. Under macOS 26, another tool that switches Bluetooth this way was reported to crash without a Bluetooth usage description. wifinap carries one in an embedded `Info.plist` as a safeguard; whether macOS 26 reads it has not been tested.
+- **Tested only on macOS 15.7.3.** macOS 26 and 27 have not been tried. Under macOS 26, another tool that switches Bluetooth this way was reported to crash without a Bluetooth usage description. wifinap carries one in an embedded `Info.plist` as a safeguard; whether macOS 26 reads it has not been tested. CI builds and tests wifinap on macOS 15 and macOS 26 and checks on both that the private Bluetooth function is still present (`wifinap-probe bluetooth check`) and that the usage text is embedded in the `wifinap` binary. Whether macOS 26 actually reads that text when wifinap switches Bluetooth only a real Mac running macOS 26 can show.
 - **Bluetooth uses a private macOS function.** There is no public interface for switching the Bluetooth controller. A macOS update can remove the function without notice. Then wifinap logs it and `wifinap status` shows `bluetooth: missing`; Wi-Fi and sound keep working. Wi-Fi, sound, the lid and sleep notifications use public interfaces (CoreWLAN, CoreAudio, IOKit), so the risk there is low.
 - **Clamshell mode and Bluetooth input devices.** By default wifinap switches everything off when you close the lid with an external display, so a Bluetooth mouse or keyboard stops working until you switch Bluetooth on yourself or open the lid. `exemptClamshell` helps only while the Mac stays awake. When it falls asleep with the lid closed, Bluetooth goes off and a Bluetooth keyboard cannot wake it. What you switch on by hand during clamshell mode stays on until the next lid close; wifinap does not switch it off again.
 - **One user.** With several users logged in at once, behaviour is not defined.

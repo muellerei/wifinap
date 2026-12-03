@@ -23,7 +23,7 @@ public final class Bluetooth: Sendable {
 
     /// A missing symbol leaves the adapter reporting `missing`; the rest keeps working.
     public init(getSymbol: String = Bluetooth.defaultGetSymbol, setSymbol: String = Bluetooth.defaultSetSymbol) {
-        let handle = dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_LAZY)
+        let handle = dlopen(Bluetooth.frameworkPath, RTLD_LAZY)
         func load<T>(_ name: String, as type: T.Type) -> T? {
             guard let handle, let symbol = dlsym(handle, name) else { return nil }
             return unsafeBitCast(symbol, to: type)
@@ -72,9 +72,32 @@ public final class Bluetooth: Sendable {
 
     /// `unreadable` when the call does not return within `timeout`.
     public func read(timeout: TimeInterval = Bluetooth.defaultTimeout) -> RadioReading {
-        guard let getFunction else { return .missing }
-        guard let raw = run(timeout: timeout, { getFunction() }) else { return .unreadable }
-        return Bluetooth.reading(raw)
+        readWithReason(timeout: timeout).reading
+    }
+
+    /// Like `read`, and says why the result is `missing`: no function to call, or an answer
+    /// other than 0 or 1.
+    public func readWithReason(timeout: TimeInterval = Bluetooth.defaultTimeout)
+        -> (reading: RadioReading, reason: BluetoothMissingReason?) {
+        guard let getFunction else { return (.missing, .functionNotFound) }
+        guard let raw = run(timeout: timeout, { getFunction() }) else { return (.unreadable, nil) }
+        let reading = Bluetooth.reading(raw)
+        return (reading, reading == .missing ? .unexpectedAnswer : nil)
+    }
+
+    private static let frameworkPath = "/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth"
+
+    /// Whether both control functions can be found. Only looks the symbols up and calls nothing.
+    public static func check(getSymbol: String = defaultGetSymbol,
+                             setSymbol: String = defaultSetSymbol) -> (get: Bool, set: Bool) {
+        guard let handle = dlopen(frameworkPath, RTLD_LAZY) else { return (false, false) }
+        return (dlsym(handle, getSymbol) != nil, dlsym(handle, setSymbol) != nil)
+    }
+
+    /// The line `wifinap-probe bluetooth check` prints, and its exit code.
+    public static func checkLine(get: Bool, set: Bool) -> (text: String, exitCode: Int32) {
+        ("bluetooth check: get=\(get ? "found" : "missing") set=\(set ? "found" : "missing")",
+         get && set ? 0 : 1)
     }
 
     /// Switches, then reads the state every `pollInterval` until it matches or `timeout` ends the

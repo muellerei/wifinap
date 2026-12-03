@@ -88,4 +88,73 @@ final class FakeController: @unchecked Sendable {
         #expect(result.attempts == 1)
         #expect(fake.calls == 1)
     }
+
+    // MARK: readWithReason
+
+    @Test func readWithReasonWithoutGetFunctionIsMissingFunctionNotFound() {
+        let result = Bluetooth(get: nil, set: { _ in }).readWithReason()
+        #expect(result.reading == .missing)
+        #expect(result.reason == .functionNotFound)
+    }
+
+    @Test func readWithReasonOnUnknownAnswerIsMissingUnexpectedAnswer() {
+        let bluetooth = Bluetooth(get: { 2 }, set: nil)
+        let result = bluetooth.readWithReason()
+        #expect(result.reading == .missing)
+        #expect(result.reason == .unexpectedAnswer)
+        #expect(bluetooth.read() == .missing)
+    }
+
+    @Test func readWithReasonOnKnownAnswersHasNoReason() {
+        let on = Bluetooth(get: { 1 }, set: nil)
+        #expect(on.readWithReason().reading == .on)
+        #expect(on.readWithReason().reason == nil)
+        #expect(on.read() == .on)
+        let off = Bluetooth(get: { 0 }, set: nil)
+        #expect(off.readWithReason().reading == .off)
+        #expect(off.readWithReason().reason == nil)
+        #expect(off.read() == .off)
+    }
+
+    @Test func readWithReasonOnTimeoutIsUnreadableWithoutReason() {
+        let bluetooth = FakeController(state: 1, getDelay: 0.5).bluetooth()
+        let result = bluetooth.readWithReason(timeout: 0.1)
+        #expect(result.reading == .unreadable)
+        #expect(result.reason == nil)
+        #expect(bluetooth.read(timeout: 0.1) == .unreadable)
+    }
+
+    @Test func switchingWithUnknownAnswerStaysMissing() {
+        let result = Bluetooth(get: { 2 }, set: { _ in }).set(false, timeout: 0.1, retryDelay: 0.01)
+        #expect(!result.succeeded)
+        #expect(result.reading == .missing)
+    }
+
+    // MARK: check
+
+    @Test func checkFindsBothDefaultSymbolsLocally() {
+        let found = Bluetooth.check()
+        #expect(found.get && found.set)
+    }
+
+    @Test func checkReportsTheMissingSymbolOnly() {
+        let noGet = Bluetooth.check(getSymbol: "NopeNotThere")
+        #expect(!noGet.get && noGet.set)
+        let noSet = Bluetooth.check(setSymbol: "NopeNotThere")
+        #expect(noSet.get && !noSet.set)
+    }
+
+    @Test func checkLineFormatsAllFourCombinations() {
+        let cases: [(Bool, Bool, String, Int32)] = [
+            (true, true, "bluetooth check: get=found set=found", 0),
+            (false, true, "bluetooth check: get=missing set=found", 1),
+            (true, false, "bluetooth check: get=found set=missing", 1),
+            (false, false, "bluetooth check: get=missing set=missing", 1),
+        ]
+        for (get, set, text, code) in cases {
+            let line = Bluetooth.checkLine(get: get, set: set)
+            #expect(line.text == text)
+            #expect(line.exitCode == code)
+        }
+    }
 }

@@ -100,7 +100,7 @@ public enum Commands {
             "service: \(status.serviceRunning ? "running" : "not running")",
             "lid: \(status.lid.rawValue)",
             "wifi: \(word(status.wifi))",
-            "bluetooth: \(word(status.bluetooth))",
+            "bluetooth: \(word(status.bluetooth))\(missingNote(status.bluetooth, status.bluetoothMissingReason))",
             "saved: \(describe(status.saved))",
         ]
         out += Commands.lines(status.settings)
@@ -113,6 +113,14 @@ public enum Commands {
             out.append("  sudo /usr/bin/log show --predicate '\(logPredicate)' --last 24h")
         }
         return out.joined(separator: "\n")
+    }
+
+    private static func missingNote(_ reading: RadioReading, _ reason: BluetoothMissingReason?) -> String {
+        guard reading == .missing, let reason else { return "" }
+        switch reason {
+        case .functionNotFound: return " (control function not found)"
+        case .unexpectedAnswer: return " (unexpected answer from control function)"
+        }
     }
 
     private static func word(_ reading: RadioReading) -> String {
@@ -147,20 +155,27 @@ public enum SavedStatus: Sendable, Equatable {
     case state(active: Bool, since: Date, openAudio: Int)
 }
 
+/// Why Bluetooth reads as `missing`.
+public enum BluetoothMissingReason: Sendable, Equatable {
+    case functionNotFound, unexpectedAnswer
+}
+
 public struct StatusSnapshot: Sendable, Equatable {
     public var serviceRunning: Bool
     public var lid: LidReading
     public var wifi: RadioReading
     public var bluetooth: RadioReading
+    public var bluetoothMissingReason: BluetoothMissingReason?
     public var saved: SavedStatus
     public var settings: Settings
 
     public init(serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
-                saved: SavedStatus, settings: Settings) {
+                bluetoothMissingReason: BluetoothMissingReason?, saved: SavedStatus, settings: Settings) {
         self.serviceRunning = serviceRunning
         self.lid = lid
         self.wifi = wifi
         self.bluetooth = bluetooth
+        self.bluetoothMissingReason = bluetoothMissingReason
         self.saved = saved
         self.settings = settings
     }

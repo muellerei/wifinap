@@ -57,7 +57,7 @@ import Testing
 
     func snapshot(running: Bool = true, saved: SavedStatus = .none) -> StatusSnapshot {
         StatusSnapshot(serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
-                       saved: saved, settings: Settings(exemptClamshell: true, keepMuted: false))
+                       bluetoothMissingReason: nil, saved: saved, settings: Settings(exemptClamshell: true, keepMuted: false))
     }
 
     @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {
@@ -76,6 +76,17 @@ import Testing
         var s = snapshot()
         s.wifi = .missing
         #expect(Commands.statusText(s, log: .lines([])).contains("wifi: missing\n"))
+    }
+
+    @Test func missingBluetoothSaysWhy() {
+        var s = snapshot()
+        s.bluetooth = .missing
+        s.bluetoothMissingReason = .functionNotFound
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: missing (control function not found)\nsaved: none\n"))
+        s.bluetoothMissingReason = .unexpectedAnswer
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: missing (unexpected answer from control function)\nsaved: none\n"))
+        s.bluetoothMissingReason = nil
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: missing\nsaved: none\n"))
     }
 
     @Test func activeSavedStateShowsSinceAndOpenAudio() {
