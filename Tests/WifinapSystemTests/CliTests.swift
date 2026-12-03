@@ -210,6 +210,21 @@ final class Holder: @unchecked Sendable {
         #expect(text.contains("keepMuted: true"))
     }
 
+    @Test func showsAdministratorNoteAndLastWifiFailureFromTheWholeLog() throws {
+        let dir = Paths.supportDirectory(home: try tempHome().path)
+        let runner = FakeRunner()
+        // The failing line is older than the last ten lines that are printed.
+        let filler = (1...12).map { "2026-12-03 05:00:\(String(format: "%02d", $0)).000 Df wifinap[1:2] [x:run] event \($0)" }
+        runner.results["log"] = ProcessResult(status: 0, output:
+            (["2026-12-03 01:00:00.000 Ef wifinap[1:2] [x:run] wifi off failed: read back on, setPower failed: NSPOSIXErrorDomain 1"]
+             + filler).joined(separator: "\n") + "\n")
+        var r = reader(dir: dir, runner: runner)
+        r.wifiNeedsAdministrator = { true }
+        let text = r.text()
+        #expect(text.contains("\nwifi: on (switching needs an administrator password, last switch failed: NSPOSIXErrorDomain 1)\n"))
+        #expect(!text.contains("setPower failed"))
+    }
+
     @Test func showsWhyBluetoothIsMissing() throws {
         let dir = Paths.supportDirectory(home: try tempHome().path)
         var r = reader(dir: dir, runner: FakeRunner())

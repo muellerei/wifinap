@@ -38,6 +38,7 @@ struct StatusReader: Sendable {
     var wifi: @Sendable () -> RadioReading
     var bluetooth: @Sendable () -> (reading: RadioReading, reason: BluetoothMissingReason?)
     var bluetoothAuthorization: @Sendable () -> BluetoothAuthorization = { .allowedAlways }
+    var wifiNeedsAdministrator: @Sendable () -> Bool = { false }
     var now: @Sendable () -> Date
 
     /// A running instance holds `run.lock`; a free lock means none runs.
@@ -63,19 +64,24 @@ struct StatusReader: Sendable {
         }
     }
 
-    private func log() -> LogOutcome {
+    /// The printed tail and the last Wi-Fi switch failure, which can lie before that tail.
+    private func log() -> (outcome: LogOutcome, wifiFailure: String?) {
         let result = runner.run("/usr/bin/log", ["show", "--predicate", Commands.logPredicate,
                                                  "--last", "24h", "--style", "compact"])
-        return result.status == 0 ? .lines(Commands.logTail(result.output)) : .unavailable
+        guard result.status == 0 else { return (.unavailable, nil) }
+        return (.lines(Commands.logTail(result.output)), Commands.lastWifiFailure(result.output))
     }
 
     func text() -> String {
         let bluetooth = bluetooth()
+        let log = log()
         let snapshot = StatusSnapshot(serviceRunning: serviceRunning(), lid: lid(), wifi: wifi(),
                                       bluetooth: bluetooth.reading, bluetoothMissingReason: bluetooth.reason,
                                       bluetoothAuthorization: bluetoothAuthorization(),
+                                      wifiNeedsAdministrator: wifiNeedsAdministrator(),
+                                      wifiLastFailure: log.wifiFailure,
                                       saved: saved(), settings: settings())
-        return Commands.statusText(snapshot, log: log())
+        return Commands.statusText(snapshot, log: log.outcome)
     }
 }
 
@@ -126,7 +132,8 @@ public enum Cli {
             settings: { SettingsStore(defaults: .standard).read() },
             lid: { Lid.read().map { $0.closed ? .closed : .open } ?? .unknown },
             wifi: { WiFi.read() }, bluetooth: { bluetooth.readWithReason() },
-            bluetoothAuthorization: { bluetooth.authorization() }, now: { Date() })
+            bluetoothAuthorization: { bluetooth.authorization() },
+            wifiNeedsAdministrator: { WiFi.requiresAdministratorForPower() }, now: { Date() })
         print(reader.text())
         return 0
     }

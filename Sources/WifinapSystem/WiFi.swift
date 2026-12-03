@@ -20,6 +20,12 @@ public enum WiFi {
         return interface.powerOn() ? .on : .off
     }
 
+    /// Whether the system setting asks for an administrator password to switch Wi-Fi (read only).
+    /// `false` without a module or a configuration.
+    public static func requiresAdministratorForPower() -> Bool {
+        interface()?.configuration()?.requireAdministratorForPower ?? false
+    }
+
     /// Switches on or off with the same retry rule as the service: switching on that does not
     /// show "on" gets one more try after `retryDelay`. The service runs the attempts itself, each
     /// under its own time limit; this form is for the probe.

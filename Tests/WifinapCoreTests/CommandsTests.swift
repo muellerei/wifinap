@@ -98,6 +98,61 @@ import Testing
         #expect(Commands.statusText(s, log: .lines([])).contains("\nbluetooth: not authorized (restricted), "))
     }
 
+    @Test func administratorPasswordForWifiIsShownNextToTheReading() {
+        var s = snapshot()
+        s.wifiNeedsAdministrator = true
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nwifi: off (switching needs an administrator password)\n"))
+        s.wifi = .on
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nwifi: on (switching needs an administrator password)\n"))
+    }
+
+    @Test func lastWifiSwitchFailureIsShown() {
+        var s = snapshot()
+        s.wifiLastFailure = "NSPOSIXErrorDomain 1"
+        #expect(Commands.statusText(s, log: .lines([])).contains("\nwifi: off (last switch failed: NSPOSIXErrorDomain 1)\n"))
+        s.wifiNeedsAdministrator = true
+        #expect(Commands.statusText(s, log: .lines([])).contains(
+            "\nwifi: off (switching needs an administrator password, last switch failed: NSPOSIXErrorDomain 1)\n"))
+    }
+
+    @Test func noWifiNoteWithoutEitherCause() {
+        #expect(Commands.statusText(snapshot(), log: .lines([])).contains("\nwifi: off\nbluetooth:"))
+    }
+
+    @Test func lastWifiFailureComesFromTheNewestSetPowerLine() {
+        let output = """
+        Timestamp               Ty Process[PID:TID]
+        2026-12-03 01:00:00.000 Ef wifinap[1:2] [net.muellerei.wifinap:run] wifi off failed: read back on, setPower failed: NSPOSIXErrorDomain 1
+        2026-12-03 02:00:00.000 Df wifinap[1:2] [net.muellerei.wifinap:run] wifi off: read back off
+        2026-12-03 03:00:00.000 Ef wifinap[1:2] [net.muellerei.wifinap:run] wifi on failed: read back off, setPower failed: com.apple.wifi.apple80211API.error -3930
+        2026-12-03 03:00:01.000 Ef wifinap[1:2] [net.muellerei.wifinap:run] bluetooth off failed: read back on, setPower failed: X 9
+        """
+        #expect(Commands.lastWifiFailure(output) == "com.apple.wifi.apple80211API.error -3930")
+    }
+
+    @Test func laterSuccessfulSwitchClearsTheFailure() {
+        let failed = "2026-12-03 01:00:00.000 Ef wifinap[1:2] [x:run] wifi off failed: read back on, setPower failed: NSPOSIXErrorDomain 1\n"
+        #expect(Commands.lastWifiFailure(failed + "2026-12-03 02:00:00.000 Df wifinap[1:2] [x:run] wifi on: read back on (2 attempts)\n") == nil)
+        #expect(Commands.lastWifiFailure(failed + "2026-12-03 02:00:00.000 Df wifinap[1:2] [x:run] wifi off: read back off\n") == nil)
+        // Lines that are not a finished attempt leave it standing.
+        #expect(Commands.lastWifiFailure(failed + "2026-12-03 02:00:00.000 Df wifinap[1:2] [x:run] wifi on finished late: read back on\n") == "NSPOSIXErrorDomain 1")
+        #expect(Commands.lastWifiFailure(failed + "2026-12-03 02:00:00.000 Df wifinap[1:2] [x:run] bluetooth off: read back off\n") == "NSPOSIXErrorDomain 1")
+    }
+
+    @Test func newerFailureWithoutACodeReplacesAnOlderOne() {
+        let output = """
+        2026-12-03 01:00:00.000 Ef wifinap[1:2] [x:run] wifi off failed: read back on, setPower failed: NSPOSIXErrorDomain 1
+        2026-12-03 02:00:00.000 Ef wifinap[1:2] [x:run] wifi on failed: read back off, read back off, wanted on
+        """
+        #expect(Commands.lastWifiFailure(output) == nil)
+    }
+
+    @Test func wifiFailuresWithoutACodeAreNotReported() {
+        let output = "2026-12-03 01:00:00.000 Ef wifinap[1:2] [x:run] wifi on failed: read back off, read back off, wanted on\n"
+        #expect(Commands.lastWifiFailure(output) == nil)
+        #expect(Commands.lastWifiFailure("") == nil)
+    }
+
     @Test func otherGrantStatesLeaveTheBluetoothLineAlone() {
         var s = snapshot()
         for auth in [BluetoothAuthorization.notDetermined, .allowedAlways, .unknown] {

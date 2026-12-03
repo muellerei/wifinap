@@ -99,7 +99,7 @@ public enum Commands {
         var out = [
             "service: \(status.serviceRunning ? "running" : "not running")",
             "lid: \(status.lid.rawValue)",
-            "wifi: \(word(status.wifi))",
+            "wifi: \(word(status.wifi))\(wifiNote(status))",
             bluetoothLine(status),
             "saved: \(describe(status.saved))",
         ]
@@ -113,6 +113,33 @@ public enum Commands {
             out.append("  sudo /usr/bin/log show --predicate '\(logPredicate)' --last 24h")
         }
         return out.joined(separator: "\n")
+    }
+
+    /// The part of `wifi:` in brackets: why switching may not work, and the last error code.
+    private static func wifiNote(_ status: StatusSnapshot) -> String {
+        var notes: [String] = []
+        if status.wifiNeedsAdministrator { notes.append("switching needs an administrator password") }
+        if let failure = status.wifiLastFailure { notes.append("last switch failed: \(failure)") }
+        return notes.isEmpty ? "" : " (\(notes.joined(separator: ", ")))"
+    }
+
+    /// `<domain> <code>` of the failed `setPower` behind the newest Wi-Fi switch attempt in `log show`
+    /// output; `nil` when that attempt succeeded, failed without a code, or there was none.
+    /// An attempt ends in `wifi on|off: read back ...` (success) or `wifi on|off failed: ...`.
+    public static func lastWifiFailure(_ output: String) -> String? {
+        var found: String?
+        for line in output.split(separator: "\n") {
+            if line.contains(" wifi on: read back ") || line.contains(" wifi off: read back ") {
+                found = nil
+            } else if line.contains(" wifi on failed: ") || line.contains(" wifi off failed: ") {
+                found = nil
+                if let marker = line.range(of: "setPower failed: ", options: .backwards) {
+                    let parts = line[marker.upperBound...].split(separator: " ")
+                    if parts.count == 2, Int(parts[1]) != nil { found = "\(parts[0]) \(parts[1])" }
+                }
+            }
+        }
+        return found
     }
 
     private static func bluetoothLine(_ status: StatusSnapshot) -> String {
@@ -175,12 +202,17 @@ public struct StatusSnapshot: Sendable, Equatable {
     public var bluetooth: RadioReading
     public var bluetoothMissingReason: BluetoothMissingReason?
     public var bluetoothAuthorization: BluetoothAuthorization
+    /// The system asks for an administrator password to switch Wi-Fi.
+    public var wifiNeedsAdministrator: Bool
+    /// `<domain> <code>` of the last failed Wi-Fi switch in the log, if any.
+    public var wifiLastFailure: String?
     public var saved: SavedStatus
     public var settings: Settings
 
     public init(serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
                 bluetoothMissingReason: BluetoothMissingReason?,
                 bluetoothAuthorization: BluetoothAuthorization = .allowedAlways,
+                wifiNeedsAdministrator: Bool = false, wifiLastFailure: String? = nil,
                 saved: SavedStatus, settings: Settings) {
         self.serviceRunning = serviceRunning
         self.lid = lid
@@ -188,6 +220,8 @@ public struct StatusSnapshot: Sendable, Equatable {
         self.bluetooth = bluetooth
         self.bluetoothMissingReason = bluetoothMissingReason
         self.bluetoothAuthorization = bluetoothAuthorization
+        self.wifiNeedsAdministrator = wifiNeedsAdministrator
+        self.wifiLastFailure = wifiLastFailure
         self.saved = saved
         self.settings = settings
     }
