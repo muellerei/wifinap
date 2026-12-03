@@ -7,14 +7,16 @@ import WifinapCore
 /// Removes what wifinap switched off and what it installed. Order: unload the service (it ends,
 /// the lock is free), take the lock here, restore through the same action queue as the service
 /// (`decide(.uninstall)`), then remove the LaunchAgent plist and the saved state.
-@MainActor
+/// Returns whether a saved state was there to restore from.
+@MainActor @discardableResult
 func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?, radios: RadioControl,
                       audio: AudioControl, environment: RunEnvironment, log: RunLogger,
-                      onWait: () -> Void) async throws {
+                      onWait: () -> Void) async throws -> Bool {
     try agent.bootout()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let lock = try RunLock.acquire(path: Paths.lockFile(in: directory).path, onWait: onWait)
     let store = StateStore(directory: directory)
+    let hadSaved = FileManager.default.fileExists(atPath: store.fileURL.path)
     let service = RunService(radios: radios, audio: audio, store: store, environment: environment, log: log)
     service.startUninstall()
     await service.waitUntilIdle()
@@ -23,6 +25,7 @@ func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?,
     try agent.removePlist()
     purge?.purge()
     withExtendedLifetime(lock) {}
+    return hadSaved
 }
 
 /// Collects the state for `status`; every call reads it anew.
@@ -96,12 +99,13 @@ public enum Cli {
     @MainActor
     public static func uninstall(purge: Bool) async -> Int32 {
         do {
-            try await performUninstall(
+            let restored = try await performUninstall(
                 directory: Paths.supportDirectory(), agent: agent,
                 purge: purge ? SettingsStore(defaults: .standard) : nil,
                 radios: SystemRadios(), audio: CoreAudioOutputs(), environment: .system,
                 log: SystemRunLogger(), onWait: { print("waiting for running instance") })
-            print("uninstalled; radios restored from the saved state, LaunchAgent and saved state removed"
+            print("uninstalled; " + (restored ? "radios restored from the saved state, LaunchAgent and saved state removed"
+                                              : "nothing saved to restore, LaunchAgent removed")
                   + (purge ? ", settings removed" : ""))
             return 0
         } catch {

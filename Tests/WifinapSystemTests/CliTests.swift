@@ -114,8 +114,9 @@ func tempHome() throws -> URL {
         let (dir, agent, runner) = try setup(state)
         let radios = FakeRadios(wifi: false, bluetooth: false)
         let log = RecordingLog()
-        try await performUninstall(directory: dir, agent: agent, purge: nil, radios: radios, audio: FakeAudio(),
+        let restored = try await performUninstall(directory: dir, agent: agent, purge: nil, radios: radios, audio: FakeAudio(),
                                    environment: environment(lidClosed: true), log: log, onWait: {})
+        #expect(restored)
         #expect(radios.calls == ["wifi on", "bluetooth on"])
         #expect(radios.state == (true, true))
         #expect(!FileManager.default.fileExists(atPath: StateStore(directory: dir).fileURL.path))
@@ -126,8 +127,9 @@ func tempHome() throws -> URL {
     @Test func nothingIsSwitchedOffAndAnUnsavedStateStillCleansUp() async throws {
         let (dir, agent, _) = try setup(nil)
         let radios = FakeRadios(wifi: true, bluetooth: false)
-        try await performUninstall(directory: dir, agent: agent, purge: nil, radios: radios, audio: FakeAudio(),
+        let restored = try await performUninstall(directory: dir, agent: agent, purge: nil, radios: radios, audio: FakeAudio(),
                                    environment: environment(lidClosed: false), log: RecordingLog(), onWait: {})
+        #expect(!restored)
         #expect(radios.calls.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
     }
