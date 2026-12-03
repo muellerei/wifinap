@@ -12,6 +12,8 @@ public final class Bluetooth: Sendable {
 
     typealias GetFunction = @Sendable () -> Int32
     typealias SetFunction = @Sendable (Int32) -> Void
+    /// The C signatures as `dlsym` finds them. They are wrapped into the closures above, so tests
+    /// can hand in their own functions through `init(get:set:)`.
     private typealias CGetFunction = @convention(c) () -> Int32
     private typealias CSetFunction = @convention(c) (Int32) -> Void
     /// Interval between read-backs while waiting for a switch to take effect.
@@ -28,18 +30,8 @@ public final class Bluetooth: Sendable {
             guard let handle, let symbol = dlsym(handle, name) else { return nil }
             return unsafeBitCast(symbol, to: type)
         }
-        let cGet = load(getSymbol, as: CGetFunction.self)
-        let cSet = load(setSymbol, as: CSetFunction.self)
-        if let cGet {
-            getFunction = { cGet() }
-        } else {
-            getFunction = nil
-        }
-        if let cSet {
-            setFunction = { cSet($0) }
-        } else {
-            setFunction = nil
-        }
+        getFunction = load(getSymbol, as: CGetFunction.self).map { cGet -> GetFunction in { cGet() } }
+        setFunction = load(setSymbol, as: CSetFunction.self).map { cSet -> SetFunction in { cSet($0) } }
     }
 
     /// Takes the controller functions directly; for tests.
@@ -117,22 +109,22 @@ public final class Bluetooth: Sendable {
         repeat {
             if attempts > 0 { Thread.sleep(forTimeInterval: retryDelay) }
             attempts += 1
+            func take(_ raw: Int32?) {
+                timedOut = raw == nil
+                reading = raw.map(Bluetooth.reading) ?? .unreadable
+            }
             let deadline = Date().addingTimeInterval(timeout)
-            let first = run(timeout: timeout) { () -> Int32 in
+            take(run(timeout: timeout) { () -> Int32 in
                 setFunction(value)
                 return getFunction()
-            }
-            timedOut = first == nil
-            reading = first.map(Bluetooth.reading) ?? .unreadable
+            })
             while !timedOut, reading != wanted {
                 let remaining = deadline.timeIntervalSinceNow
                 if remaining <= 0 { break }
                 Thread.sleep(forTimeInterval: min(Bluetooth.pollInterval, remaining))
                 let left = deadline.timeIntervalSinceNow
                 if left <= 0 { break }
-                let raw = run(timeout: left) { getFunction() }
-                timedOut = raw == nil
-                reading = raw.map(Bluetooth.reading) ?? .unreadable
+                take(run(timeout: left) { getFunction() })
             }
         } while on && reading != wanted && attempts < 2
         let ok = reading == wanted
