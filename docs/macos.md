@@ -48,7 +48,7 @@ macOS has no documented call to switch the Bluetooth controller. CoreBluetooth r
 
 Measured on macOS 15.7.3:
 
-- The controller applies a change asynchronously. Reading the state right after the call shows the old value, and a process that ends within 50 ms never delivers the change. Switching off took about 70 to 150 ms and switching on 450 to 550 ms until the read-back matched.
+- The controller applies a change asynchronously. Reading the state right after the call shows the old value, and a process that ends within 50 ms never delivers the change. With a test program, switching off took about 70 to 150 ms and switching on 450 to 550 ms until the read-back matched; in the installed service, off took about 50 ms.
 - The first Bluetooth access in a fresh process took 3092 ms once, as a LaunchAgent; later calls took under 10 ms.
 - The private function works from a terminal and from a LaunchAgent, with no permission prompt.
 

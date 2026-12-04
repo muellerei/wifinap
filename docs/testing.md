@@ -54,7 +54,7 @@ Checked by hand on one MacBook Air with macOS 15.7.3 on 3 December 2026 (the set
 - Lid close and open on battery without a display: everything off in a fraction of a second, everything back on opening. Wi-Fi switched off by hand before the close stayed off.
 - Clamshell mode with an external display and the power adapter: switched at the close; with `exemptClamshell`, switched when the adapter was pulled and the Mac went to sleep.
 - The service killed one second after the lid closed (`kill -9`): launchd restarted it at once, and opening the lid restored everything.
-- A Bluetooth headphone as the sound output: Bluetooth off took 0.73 s instead of the usual 50 ms, and a headphone that reconnected 27 seconds after the open got its volume back.
+- A Bluetooth headphone as the sound output: Bluetooth off took 0.73 s instead of about 50 ms without it, and a headphone that reconnected 27 seconds after the open got its volume back.
 - Five quick close and open pairs: close and restore never overlapped, and the end state matched the start.
 - `install`, `status` and `uninstall`, `config`, `pause` and `resume`, a second `wifinap run` waiting for the first, and a Bluetooth radio switched on by hand in clamshell mode.
 
@@ -110,7 +110,7 @@ Expected: the log shows the close (`wifi off`, `bluetooth off`), then a line `ev
 3. If you have a wired mouse or keyboard, run `wifinap status` now. Bluetooth is off, so a Bluetooth mouse or keyboard stops working until you open the lid ([Limits](limits.md)).
 4. Open the lid, wait a few seconds, and read the log.
 
-Expected: while the lid is closed, `lid: closed`, `wifi: off`, `bluetooth: off` and `saved: active since <time>`. In the log `audio muted: <n> device(s)`, `wifi off` and `bluetooth off` within about half a second of the close. After the open, `wifi on`, `bluetooth on` and `audio restored`, and `saved: none`. With `exemptClamshell` set (`wifinap config exemptClamshell true`) the close switches nothing; everything goes off only when the Mac then falls asleep with the lid closed, for example when you pull the power adapter.
+Expected: while the lid is closed, `lid: closed`, `wifi: off`, `bluetooth: off` and `saved: active since <time>`. In the log `audio muted: <n> device(s)`, `wifi off` and `bluetooth off` within about a second of the close (about half a second without a Bluetooth headphone). After the open, `wifi on`, `bluetooth on` and `audio restored`, and `saved: none`. With `exemptClamshell` set (`wifinap config exemptClamshell true`) the close switches nothing; everything goes off only when the Mac then falls asleep with the lid closed, for example when you pull the power adapter.
 
 ## Tell me how it went
 

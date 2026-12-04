@@ -133,7 +133,7 @@ When the lid opens, it switches on only what was on before, and puts the mute st
 
 **Clamshell mode** (lid closed, external display attached, the Mac stays awake) works too:
 
-- wifinap switches at the close, and again when the sleep notification arrives. The macOS signal for whether closing the lid puts the Mac to sleep does not predict it: on battery it read "no sleep", and the Mac slept 75 ms later.
+- wifinap switches at the close. If that close was missed or left alone (`exemptClamshell`), it switches when the sleep notification arrives instead. The macOS signal for whether closing the lid puts the Mac to sleep does not predict it: on battery it read "no sleep", and the Mac slept 75 ms later.
 - `exemptClamshell` leaves the awake case alone.
 - Switching Wi-Fi or Bluetooth on by hand wins: wifinap notices within about 10 seconds and does not switch that radio on again, or off, when the lid opens. Details in [Limits](docs/limits.md).
 
@@ -175,7 +175,7 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 | `wifinap resume` | Ends a pause. |
 | `wifinap run` | Runs the service itself. The LaunchAgent starts it, so you normally never type it. |
 
-`wifinap` with no command, or with one it does not know, prints the list on stderr and exits with code 2. So does a command that gets arguments it does not take, or an unknown option or value for `config` or a bad duration for `pause`; nothing is written then.
+`wifinap` with no command, or with one it does not know, prints the list on stderr and exits with code 2. So does a command other than `run` that gets arguments it does not take, or an unknown option or value for `config` or a bad duration for `pause`; nothing is written then.
 
 ## Status
 
@@ -200,14 +200,14 @@ It restores what is remembered and removes the LaunchAgent. `--purge` also remov
 - **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. For a Bluetooth output that device ID is the hardware address of the device, and the file stays on your Mac. It holds no network names and no list of paired devices. A sound entry is done once its sound is put back; one that is not put back within ten minutes of the restore expires and stays in the file until the next lid close replaces it.
 - **Log:** the system log, subsystem `net.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
 - **Programs it starts:** `/bin/launchctl` on install and uninstall, `/usr/bin/log` for `wifinap status`.
-- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). With `onlyOnBattery` it reads the power source, and every 10 seconds in clamshell mode it reads the state of the radios. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
+- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). It reads the power source at every event (for `onlyOnBattery`), and every 10 seconds in clamshell mode it reads the state of the radios. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
 
 ## Limits
 
 - **Tried by hand on macOS 15.7.3 only.** CI builds and tests on macOS 15 and 26; see [Tested on](#tested-on).
 - **Bluetooth uses a private macOS function.** A macOS update can remove it. Then wifinap logs it and `wifinap status` shows `bluetooth: missing`; Wi-Fi and sound keep working.
 - **Clamshell mode:** with an external display, a Bluetooth mouse or keyboard is off until Bluetooth is on again (open the lid or switch it on yourself).
-- **Battery savings are not shown.** A comparison over seven nights was not reliable, because the battery gauge jumped.
+- **Battery savings are not shown.** A rough comparison of nights, made for another question (a feature flag), was not reliable, because the battery gauge jumped.
 
 All limits, with details: [docs/limits.md](docs/limits.md).
 
