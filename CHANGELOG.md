@@ -2,7 +2,7 @@
 
 All notable changes to wifinap are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.1] - 2026-12-05
 
 First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery and with an external display, with and without Bluetooth headphones. macOS 13, 14, 26 and 27 and Intel Macs were not tried.
 
@@ -17,7 +17,7 @@ First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery an
 - `wifinap status` says why Bluetooth reads `missing`: `control function not found` or `unexpected answer from control function`.
 - CI on pinned `macos-15`, `macos-15-intel` and `macos-26` images. The Intel row catches compile and test errors, not hardware faults. It builds in release mode, runs the tests, checks that the embedded `Info.plist` is in `wifinap` and not in `wifinap-probe`, and that the Bluetooth functions can be found.
 - Wi-Fi is switched through CoreWLAN on the interface CoreWLAN reports, never through the network service switch (`networksetup -setnetworkserviceenabled`), which switches a network service and not the radio.
-- A `README.md` section on why the Mac still wakes at night, with the ways to reduce it and what was measured.
+- A page on why the Mac still wakes at night (`docs/night-wakes.md`), with the ways to reduce it and what was measured.
 - Option `onlyOnBattery`: on mains power, a lid close, `WillSleep` and a start with the lid closed switch nothing. Restoring does not depend on the power source. If the adapter is pulled with the lid closed and the Mac then sleeps, `WillSleep` closes as usual. A power source that cannot be read counts as battery.
 - `wifinap pause [30m|2h|1d]` and `wifinap resume`. A pause is the date `pausedUntil` in the defaults, compared with the clock at each event; there is no timer. Without a duration it lasts until `resume`. While it is active a close switches nothing off; every restore and `uninstall` ignore it, so a pause never leaves the radios off after the lid opens. `status` shows `paused: no`, `until <time>` or `until resume`, and `uninstall --purge` removes it. An invalid duration prints a message and exits with code 2.
 - Hand switching in clamshell mode: with the lid closed and the Mac awake, a radio you switch on by hand is noticed within about 10 seconds and left alone at the restore (`wifi taken over by hand` in the log). The check runs only while awake, so it never wakes the Mac. A radio switched on and off again within one 10-second check goes unnoticed.
