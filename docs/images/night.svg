@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" role="img" aria-labelledby="t d">
+  <title id="t">one night with the lid closed, with wifinap</title>
+  <desc id="d">A timeline from 23:00 to 07:00. The lid is closed for the whole night. About every hour the Mac wakes for a moment with the lid closed, seven short wakes in eight hours. Below it, the Wi-Fi and Bluetooth tracks are off for the whole night; during each wake apps try to connect and find no network route. When the lid opens, both are on again, because both were on before.</desc>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; white-space: pre; }
+    .dim { fill: #8b949e; } .fg { fill: #e6edf3; } .y { fill: #e3b341; } .g { fill: #3fb950; } .b { fill: #58a6ff; }
+    .s { font-size: 13px; }
+  </style>
+  <rect width="900" height="330" rx="10" fill="#0d1117"/>
+  <rect width="900" height="34" rx="10" fill="#161b22"/><rect y="24" width="900" height="10" fill="#161b22"/>
+  <circle cx="22" cy="17" r="5.5" fill="#ff5f56"/><circle cx="42" cy="17" r="5.5" fill="#ffbd2e"/><circle cx="62" cy="17" r="5.5" fill="#27c93f"/>
+  <text x="450" y="22" text-anchor="middle" class="dim" style="font-size:12px">wifinap</text>
+  <line x1="190.0" y1="78" x2="190.0" y2="248" stroke="#30363d" stroke-width="1" stroke-dasharray="2 4"/>
+  <text x="190.0" y="68" text-anchor="middle" class="dim s">23:00</text>
+  <line x1="332.5" y1="78" x2="332.5" y2="248" stroke="#30363d" stroke-width="1" stroke-dasharray="2 4"/>
+  <text x="332.5" y="68" text-anchor="middle" class="dim s">01:00</text>
+  <line x1="475.0" y1="78" x2="475.0" y2="248" stroke="#30363d" stroke-width="1" stroke-dasharray="2 4"/>
+  <text x="475.0" y="68" text-anchor="middle" class="dim s">03:00</text>
+  <line x1="617.5" y1="78" x2="617.5" y2="248" stroke="#30363d" stroke-width="1" stroke-dasharray="2 4"/>
+  <text x="617.5" y="68" text-anchor="middle" class="dim s">05:00</text>
+  <line x1="760.0" y1="78" x2="760.0" y2="248" stroke="#30363d" stroke-width="1" stroke-dasharray="2 4"/>
+  <text x="760.0" y="68" text-anchor="middle" class="dim s">07:00</text>
+  <text x="36" y="110" class="fg">Lid</text>
+  <rect x="190.0" y="98" width="570.0" height="16" rx="3" fill="#30363d"/>
+  <text x="198.0" y="110" class="fg s">closed</text>
+  <text x="772.0" y="110" class="g s">open</text>
+  <text x="178.0" y="110" text-anchor="end" class="g s">open</text>
+  <text x="36" y="152" class="fg">Wakes</text>
+  <rect x="265.7" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <rect x="342.9" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <rect x="420.1" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <rect x="497.2" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <rect x="574.4" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <rect x="651.6" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <rect x="728.8" y="136" width="3" height="22" rx="1" fill="#e3b341"/>
+  <text x="36" y="203" class="fg">Wi-Fi</text>
+  <rect x="164.0" y="192" width="26" height="12" rx="3" fill="#3fb950"/>
+  <rect x="190.0" y="192" width="570.0" height="12" rx="3" fill="#30363d"/>
+  <text x="198.0" y="202" class="dim s" style="font-size:11px">off</text>
+  <rect x="760.0" y="192" width="40" height="12" rx="3" fill="#3fb950"/>
+  <text x="808.0" y="202" class="g s">on again</text>
+  <circle cx="267.2" cy="198" r="3.5" fill="#e3b341"/>
+  <circle cx="344.4" cy="198" r="3.5" fill="#e3b341"/>
+  <circle cx="421.6" cy="198" r="3.5" fill="#e3b341"/>
+  <circle cx="498.8" cy="198" r="3.5" fill="#e3b341"/>
+  <circle cx="575.9" cy="198" r="3.5" fill="#e3b341"/>
+  <circle cx="653.1" cy="198" r="3.5" fill="#e3b341"/>
+  <circle cx="730.3" cy="198" r="3.5" fill="#e3b341"/>
+  <text x="36" y="243" class="fg">Bluetooth</text>
+  <rect x="164.0" y="232" width="26" height="12" rx="3" fill="#3fb950"/>
+  <rect x="190.0" y="232" width="570.0" height="12" rx="3" fill="#30363d"/>
+  <text x="198.0" y="242" class="dim s" style="font-size:11px">off</text>
+  <rect x="760.0" y="232" width="40" height="12" rx="3" fill="#3fb950"/>
+  <text x="808.0" y="242" class="g s">on again</text>
+  <circle cx="267.2" cy="238" r="3.5" fill="#e3b341"/>
+  <circle cx="344.4" cy="238" r="3.5" fill="#e3b341"/>
+  <circle cx="421.6" cy="238" r="3.5" fill="#e3b341"/>
+  <circle cx="498.8" cy="238" r="3.5" fill="#e3b341"/>
+  <circle cx="575.9" cy="238" r="3.5" fill="#e3b341"/>
+  <circle cx="653.1" cy="238" r="3.5" fill="#e3b341"/>
+  <circle cx="730.3" cy="238" r="3.5" fill="#e3b341"/>
+  <line x1="267.2" y1="246" x2="267.2" y2="262" stroke="#e3b341" stroke-width="1"/>
+  <text x="263.2" y="276" class="y s">In each wake apps try to connect: no network route.</text>
+  <text x="36" y="302" class="dim s">Both were on before, so both come back. A radio you had switched off yourself would stay off.</text>
+  <text x="880" y="320" text-anchor="end" class="dim" style="font-size:12px">Drawn, not recorded.</text>
+</svg>

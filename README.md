@@ -65,7 +65,12 @@ paused: no
 exemptClamshell: false
 keepMuted: false
 onlyOnBattery: false
+```
 
+<details>
+<summary>The log lines</summary>
+
+```text
 2026-12-03 12:39:49.705 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] audio muted: 2 device(s)
 2026-12-03 12:39:49.891 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] wifi off: read back off
 2026-12-03 12:39:50.619 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] bluetooth off: read back off
@@ -74,9 +79,15 @@ onlyOnBattery: false
 2026-12-03 12:41:55.220 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] audio restored: 1 of 1 device(s)
 ```
 
+</details>
+
 ## Why
 
 During those wakes apps try to get online. In the measurement above Wi-Fi was off, switched by hand before closing the lid, and every attempt failed with "No network route". wifinap does that switch-off for you, for Bluetooth too, and puts everything back when you open the lid. It also mutes every physical sound output while the lid is closed.
+
+![One night from 23:00 to 07:00 with the lid closed: a short wake about every hour, Wi-Fi and Bluetooth off all night, apps finding no network route in each wake, and both radios on again when the lid opens](docs/images/night.svg)
+
+*Drawn, not recorded: an illustration of a night as measured.*
 
 It does not stop the Mac from waking: Power Nap off, a feature flag override and Location Services off all left the hourly wakes in place. What was tried is in [Fewer night wakes](#fewer-night-wakes).
 
@@ -90,18 +101,20 @@ It does not stop the Mac from waking: Power Nap off, a feature flag override and
 
 ## How it differs
 
-Several tools do part of this. As of December 2026, from reading their code: a map, not a ranking. A cell says what an approach usually does, and a single tool can differ. Corrections are welcome.
+Several tools do part of this. As of December 2026, from reading their code: a map, not a ranking. A cell says what an approach usually does (✓ does it, "mostly" most do, "some" some do, – usually not), and a single tool can differ. Corrections are welcome.
 
 | | SleepWatcher scripts | Menu bar apps | wifinap |
 |---|---|---|---|
-| Remembers what was on, puts back only that | Usually not: the wake script switches on | Some do; some overwrite the memory at every sleep | Yes, and a radio you switched off yourself stays off |
-| Memory survives a crash or a restart | Usually nothing is kept | Some keep it in a file or in defaults | Yes, written to disk before anything is switched |
-| Wi-Fi switched as a radio | `networksetup`; one packaged variant switches the network service, which leaves the radio on | CoreWLAN or `networksetup` | Yes, through CoreWLAN, never the network service |
-| Bluetooth | With `blueutil`, installed separately | Through a private macOS function; some tools do only Wi-Fi or only Bluetooth | Through the same kind of private function, left alone if macOS removes it |
-| Sound muted | Not in any I read | Not in any I read | Yes, and mute state and volume come back |
-| Clamshell with an external display | Act on sleep, so a Mac that stays awake with the lid closed is left alone | Several act only on sleep; some have an option for it | Switches at the close; `exemptClamshell` waits for sleep instead |
-| Wakes with the lid closed switch nothing on | The wake script switches on | Some leave the radios alone, some do not | Yes |
-| Rights and extra packages | Homebrew packages; one packaged variant runs as root | Mostly one app; one needs `blueutil` | No admin rights, no extra packages, but built from source |
+| Remembers what was on, puts back only that | – | some | ✓ |
+| Memory survives a crash or a restart | – | some | ✓ |
+| Wi-Fi switched as a radio | mostly | ✓ | ✓ |
+| Bluetooth | some, needs blueutil | some | ✓ |
+| Sound muted | – | – | ✓ |
+| Clamshell with an external display | – | some | ✓ |
+| Wakes with the lid closed switch nothing on | – | some | ✓ |
+| No admin rights, no extra packages | – | some | ✓ built from source |
+
+Behind the cells: some tools overwrite the memory at every sleep, one packaged SleepWatcher variant runs as root and switches the network service, which leaves the radio on. Scripts and several apps act only on sleep, so a Mac that stays awake with the lid closed is left alone. Scripts get Bluetooth through [blueutil](https://github.com/toy/blueutil), installed separately; apps and wifinap use a private macOS function, and wifinap leaves Bluetooth alone if macOS removes it.
 
 **When something else fits.** If all you want is Bluetooth off while the Mac sleeps, [Bluesnooze](https://github.com/odlp/bluesnooze) is a small menu bar app that many people use. [LidGuard](https://github.com/adipascu/LidGuard) is a menu bar app that switches Wi-Fi and Bluetooth off on battery and puts them back. And if you already run a [SleepWatcher](https://www.bernhard-baehr.de/) script, with [blueutil](https://github.com/toy/blueutil) for Bluetooth, it does the basic job with tools you know.
 
@@ -116,7 +129,11 @@ When the lid closes, in this order:
 
 When the lid opens, it switches on only what was on before, and puts the mute state and volume of each output back. It never switches anything off while restoring. macOS reconnects to your network and to your Bluetooth devices by itself; wifinap stores no network names and no list of paired devices. A Bluetooth headphone that was the output is gone once Bluetooth goes off; a headphone that reconnects within ten minutes after the restore gets its sound back. macOS does not always reconnect a headphone that was switched off on its own, with or without wifinap. If it does not come back, connect it in the Bluetooth menu.
 
-**Clamshell mode** (lid closed, external display attached, the Mac stays awake) works too. macOS has a signal for whether closing the lid puts the Mac to sleep, but it does not predict it: with the lid closed on battery it read "no sleep", and the Mac slept 75 ms later. So wifinap also switches when the sleep notification arrives. `exemptClamshell` leaves the awake case alone. With the lid closed and the Mac awake, switching Wi-Fi or Bluetooth on by hand wins: wifinap notices within about 10 seconds and does not switch that radio on again, or off, when the lid opens. It counts a radio as taken over only after it has read "off" since the lid closed, so a failed switch-off is not mistaken for your doing.
+**Clamshell mode** (lid closed, external display attached, the Mac stays awake) works too:
+
+- wifinap switches at the close, and again when the sleep notification arrives. The macOS signal for whether closing the lid puts the Mac to sleep does not predict it: on battery it read "no sleep", and the Mac slept 75 ms later.
+- `exemptClamshell` leaves the awake case alone.
+- Switching Wi-Fi or Bluetooth on by hand wins: wifinap notices within about 10 seconds and does not switch that radio on again, or off, when the lid opens. Details in [Limits](docs/limits.md).
 
 ## What it does not do
 
@@ -172,7 +189,7 @@ log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
 wifinap uninstall
 ```
 
-This stops the service and restores whatever is remembered (it never switches anything off), then removes the LaunchAgent plist and the remembered state, and prints whether anything was restored. `wifinap uninstall --purge` also removes the options and a pause. The program file stays where `make install` put it; delete it from the `bin` folder under your `PREFIX` if you want it gone.
+It restores what is remembered and removes the LaunchAgent. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone.
 
 ## What it can reach
 
@@ -185,15 +202,12 @@ This stops the service and restores whatever is remembered (it never switches an
 
 ## Limits
 
-- **Tried by hand on macOS 15.7.3 only.** macOS 13, 14, 26 and 27, Intel Macs and other MacBooks have not been tried; see [Tested on](#tested-on). Under macOS 26, another tool that switches Bluetooth this way was reported to crash without a Bluetooth usage description. wifinap carries one in an embedded `Info.plist`, and the build signs the program again so that the signature binds it (`codesign -dvv` then shows `Info.plist entries=`). CI builds and tests on macOS 15 (Apple silicon and Intel) and macOS 26 and checks that the private Bluetooth function is still present and that the usage text is bound to the signature. Whether macOS 26 actually reads that text when wifinap switches Bluetooth only a real Mac running macOS 26 can show.
-- **Bluetooth permission and updates.** Only an explicit refusal (`denied` or `restricted`) stops wifinap from switching Bluetooth; it logs `bluetooth not authorized` and carries on with Wi-Fi and sound. A permission that was never asked for does not stop it, because on macOS 15.7.3 the private function works without one. Every new build counts as a new program to macOS (see [Install](#install)). If macOS asks for the permission after an update, or `status` shows `bluetooth: not authorized`, allow it again in System Settings > Privacy & Security > Bluetooth. The update replaces the program file with `mv` because on Apple silicon the kernel ends a process whose file is overwritten in place ([ADR 0002](docs/adr/0002-bare-binary-with-embedded-info-plist.md)).
-- **Bluetooth uses a private macOS function.** A macOS update can remove it without notice. Then wifinap logs it and `wifinap status` shows `bluetooth: missing`; Wi-Fi and sound keep working. Wi-Fi, sound, the lid and sleep notifications use public interfaces (CoreWLAN, CoreAudio, IOKit), so the risk there is low.
-- **Clamshell mode and Bluetooth input devices.** By default wifinap switches everything off when you close the lid with an external display, so a Bluetooth mouse or keyboard stops working until you switch Bluetooth on yourself or open the lid. `exemptClamshell` helps only while the Mac stays awake. When it falls asleep with the lid closed, Bluetooth goes off and a Bluetooth keyboard cannot wake it. Waking it with a wired keyboard or mouse does not switch anything back on; Wi-Fi and Bluetooth stay off until you open the lid or switch them on yourself.
-- **Hand switching in clamshell mode.** wifinap checks the radios every 10 seconds, only while the Mac is awake with the lid closed, so a radio switched on and off again within one check goes unnoticed and is switched on at the restore. Asleep nothing is checked, so this never wakes the Mac. The note of which radios were seen off lives in memory, so after a restart of the service the check starts again from the next reading of "off". A radio you took over stays on if the Mac later falls asleep with the lid closed, because the saved state is already active and the sleep switches nothing.
-- **Battery savings are not shown.** Whether wifinap saves battery overnight is not established: a comparison over seven nights was not reliable, because the battery gauge jumped.
-- **One user, no login window.** With several users logged in at once, behaviour is not defined. The service runs in a user's graphical session; while nobody is logged in, nothing is switched.
-- **Managed Macs.** If a policy such as `requireAdministratorForPower` makes switching Wi-Fi need administrator rights, `setPower` fails. wifinap logs the error code and carries on. This has not been tried on a managed Mac.
-- **Slow Bluetooth.** The first Bluetooth access after a start can take about 3 seconds (measured). The service reads Bluetooth once at start to get past that, and gives switching Bluetooth on two seconds per attempt. Switching off when the Mac goes to sleep gets what is left of the sleep deadline (normally at least 0.9 s), because wifinap confirms the system's sleep request within two seconds in any case; a Bluetooth switch that has not finished by then is logged.
+- **Tried by hand on macOS 15.7.3 only.** CI builds and tests on macOS 15 and 26; see [Tested on](#tested-on).
+- **Bluetooth uses a private macOS function.** A macOS update can remove it. Then wifinap logs it and `wifinap status` shows `bluetooth: missing`; Wi-Fi and sound keep working.
+- **Clamshell mode:** with an external display, a Bluetooth mouse or keyboard is off until Bluetooth is on again (open the lid or switch it on yourself).
+- **Battery savings are not shown.** A comparison over seven nights was not reliable, because the battery gauge jumped.
+
+All limits, with details: [docs/limits.md](docs/limits.md).
 
 ## Tested on
 
