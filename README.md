@@ -116,6 +116,8 @@ Several tools do part of this. As of December 2026, from reading their code: a m
 
 Behind the cells: some tools overwrite the memory at every sleep, one packaged SleepWatcher variant runs as root and switches the network service, which leaves the radio on. Scripts and several apps act only on sleep, so a Mac that stays awake with the lid closed is left alone. Scripts get Bluetooth through [blueutil](https://github.com/toy/blueutil), installed separately; apps and wifinap use a private macOS function, and wifinap leaves Bluetooth alone if macOS removes it.
 
+To check these differences on your own Mac, see [Check it yourself](docs/testing.md#check-it-yourself).
+
 **When something else fits.** If all you want is Bluetooth off while the Mac sleeps, [Bluesnooze](https://github.com/odlp/bluesnooze) is a small menu bar app that many people use. [LidGuard](https://github.com/adipascu/LidGuard) is a menu bar app that switches Wi-Fi and Bluetooth off on battery and puts them back. And if you already run a [SleepWatcher](https://www.bernhard-baehr.de/) script, with [blueutil](https://github.com/toy/blueutil) for Bluetooth, it does the basic job with tools you know.
 
 ## What it does
@@ -213,6 +215,8 @@ All limits, with details: [docs/limits.md](docs/limits.md).
 
 wifinap has been tried by hand on the setup below and on no other. It most likely runs on other macOS versions and Macs too: it targets macOS 13 or later, and CI builds and tests it on macOS 15 (Apple silicon and Intel) and macOS 26. macOS 13 and 14 have not been built or run. A CI run catches compile and test errors, not hardware faults, so "most likely" is as far as I can go.
 
+If you want to test it on your Mac, [docs/testing.md](docs/testing.md#check-it-yourself) has three short runs you can repeat.
+
 | Mac | macOS | Date | What was tried |
 |---|---|---|---|
 | MacBook Air, Apple silicon | 15.7.3 | 3 December 2026 | Lid close and open on battery and in clamshell mode with an external display; Bluetooth headphones; `onlyOnBattery`; `pause` and `resume`; a crash right after the lid closed; taking over Bluetooth by hand in clamshell mode |
@@ -225,7 +229,7 @@ wifinap does not stop the wakes; it makes sure Wi-Fi and Bluetooth are off while
 
 ## How it works
 
-The event table and the format of the remembered state are in [docs/design.md](docs/design.md). The reasons behind the larger choices are in [docs/adr](docs/adr).
+The event table and the format of the remembered state are in [docs/design.md](docs/design.md). The reasons behind the larger choices are in [docs/adr](docs/adr). The platform facts it rests on, with their sources, are in [docs/macos.md](docs/macos.md), and how it is tested is in [docs/testing.md](docs/testing.md).
 
 ## Contributing
 
