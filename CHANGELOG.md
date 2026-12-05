@@ -8,6 +8,18 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 
 - Install with Homebrew: `brew install muellerei/tap/wifinap`, then `wifinap install`. The formula builds from the release source.
 - A limit: tools that keep a closed Mac awake without an external display (`pmset disablesleep 1`) lose the network with wifinap; the limits name `wifinap pause` as the way out.
+- `docs/testing.md`: how to see which program switched Wi-Fi (`/usr/bin/log show` on the `airportd` power requests), checked on macOS 15.7.3 only.
+- `docs/status.md`: what to do when Wi-Fi or Bluetooth stay off after the lid opens.
+- `docs/night-wakes.md`: a table of the wake reasons seen on the test Mac, how far back `pmset -g log` reached there (about seven days), and a report from another Mac (a wake loop with reason `wifibt ... centauri` on macOS 27) with a command to count it. Not measured on the test Mac.
+- A pull request form with a few short questions: what changes and why, which Mac and macOS, and what could not be checked.
+- Two limits: a second tool that switches Wi-Fi or Bluetooth acts on the same radios (what happens with both is not measured), and wifinap switches only the first Wi-Fi interface CoreWLAN reports (a second one, such as a USB adapter, is left alone and has not been tried).
+
+- A test that the README command table and the help text name every command the program knows.
+
+### Changed
+
+- CI stops a job after 20 minutes, cancels an older run when a newer push arrives on the same ref, lints the `Info.plist`, checks the signature with `codesign --verify --strict`, and builds the release with warnings as errors. `make build` keeps warnings as warnings, so a newer Swift cannot break an install from source.
+- Dependabot checks the GitHub Actions weekly and proposes a new version only after it has been out for seven days.
 
 ### Fixed
 

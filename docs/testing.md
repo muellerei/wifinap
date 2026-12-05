@@ -84,6 +84,18 @@ These three runs check the differences listed in [How it differs](../README.md#h
 /usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 10m
 ```
 
+### Who switched Wi-Fi
+
+If Wi-Fi went off or on and you want to know which program did it, ask the system log for the Wi-Fi daemon's power requests:
+
+```bash
+/usr/bin/log show --last 1h --predicate 'process == "airportd" AND eventMessage CONTAINS "SET POWER"' --style compact
+```
+
+Each switch is one line. The message names the program and its process ID, for example `SET POWER OFF request received from pid 1234 (wifinap)`. If a different name stands there, another program switched Wi-Fi. Always write `/usr/bin/log`: in zsh, the default shell on macOS, plain `log` is a builtin and fails with `too many arguments`.
+
+This was checked on macOS 15.7.3 only. On other versions the message may be worded differently.
+
 ### Bluetooth you switched off stays off
 
 1. Switch Bluetooth off yourself, in Control Center or System Settings. Run `wifinap status`.

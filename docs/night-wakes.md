@@ -29,3 +29,26 @@ To set the feature flag override, copy `/System/Library/FeatureFlags/Domain/powe
 macOS 15.7.3, as of 5 December 2026. `CSPNEvaluation` requests by `powerd` stopped once the override was set: 43 in the seven days before, none since. The hourly dark wakes did not stop, and there were not fewer of them: three nights on battery before the override had 0.9 to 1.2 dark wakes per hour of sleep, mostly `rtc/Maintenance` from `CSPNEvaluation`; three nights after it had 0.8 to 1.1, almost all from endpoint 40. Time awake in dark wakes stayed at about five minutes per night. They come from the Always-On Processor (`AOP.OutboxNotEmpty spu_queue_overflow_ep40`) about every 65 minutes. Behind endpoint 40 sits a sensor device named `cma`, read by `locationd`, and in the wake `locationd` empties its motion data buffer. That a full buffer is what triggers the wake is a guess. Turning Location Services off did not stop them: in a night with the main switch off, seven of eight dark wakes in eight hours came from endpoint 40 (the eighth was a maintenance wake right after a full wake), about every 65 minutes, and `locationd` kept writing motion samples in each of them.
 
 No known switch (Power Nap, the flag, Location Services) stops these wakes. wifinap does not either, but it makes sure Wi-Fi and Bluetooth are off while they happen.
+
+## Wake reasons seen on this Mac
+
+The reasons that `pmset -g log` gave for wakes on the Mac above (macOS 15.7.3, as of 5 December 2026). Meanings are given only where they were traced; otherwise the cause is not known.
+
+| Reason | What it was here |
+|---|---|
+| `AOP.OutboxNotEmpty spu_queue_overflow_ep40` | The hourly dark wake from the Always-On Processor, about every 65 minutes, about 45 seconds long (see above). Cause not known. |
+| `rtc/Maintenance` | A maintenance dark wake. Before the override most were requested by `powerd` (`CSPNEvaluation`). After it, one was traced to `calaccessd`; the others were not traced. |
+| `Notification` (`DarkWake to FullWake`) | A dark wake that turned into a full wake of 2 to 6 seconds with the lid closed. In one case a job of the user could not reach the network and posted a notification. In the others the sender was not traced. |
+| `HID Activity` (in a line like `lid … HID Activity`) | Closing the lid woke the Mac at once. |
+
+`pmset -g log` went back about seven days on this Mac: the log began on 28 November at 12:24 when it was read on 5 December. Older nights can no longer be checked, so copy the lines you need while they are there.
+
+## A report from another Mac
+
+[WakeMeUpBT](https://github.com/elmarbeckmann/WakeMeUpBT) describes a wake loop on a MacBook Pro with an M5 Pro chip and macOS 27: a dark wake with the reason `wifibt ... centauri` every 10 to 15 seconds. Switching Bluetooth off ended it there. This was not measured on the Mac wifinap was tried on, and it has not been tried with wifinap. To see whether your Mac has the same pattern, count the lines:
+
+```bash
+pmset -g log | grep -c centauri
+```
+
+A count of zero rules out only this pattern. On Macs other than the M5, the same report names `wifibt` or `bluetooth` as the reason, which you can count the same way.
