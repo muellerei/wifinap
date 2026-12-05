@@ -41,6 +41,7 @@ struct StatusReader: Sendable {
     var wifiNeedsAdministrator: @Sendable () -> Bool = { false }
     var now: @Sendable () -> Date
     var timeZone: TimeZone = .current
+    var version: String = "unknown"
 
     /// A running instance holds `run.lock`; a free lock means none runs.
     private func serviceRunning() -> Bool {
@@ -76,7 +77,7 @@ struct StatusReader: Sendable {
     func text() -> String {
         let bluetooth = bluetooth()
         let log = log()
-        let snapshot = StatusSnapshot(serviceRunning: serviceRunning(), lid: lid(), wifi: wifi(),
+        let snapshot = StatusSnapshot(version: version, serviceRunning: serviceRunning(), lid: lid(), wifi: wifi(),
                                       bluetooth: bluetooth.reading, bluetoothMissingReason: bluetooth.reason,
                                       bluetoothAuthorization: bluetoothAuthorization(),
                                       wifiNeedsAdministrator: wifiNeedsAdministrator(),
@@ -141,7 +142,8 @@ public enum Cli {
             lid: { Lid.read().map { $0.closed ? .closed : .open } ?? .unknown },
             wifi: { WiFi.read() }, bluetooth: { bluetooth.readWithReason() },
             bluetoothAuthorization: { bluetooth.authorization() },
-            wifiNeedsAdministrator: { WiFi.requiresAdministratorForPower() }, now: { Date() })
+            wifiNeedsAdministrator: { WiFi.requiresAdministratorForPower() }, now: { Date() },
+            version: ProgramVersion.current ?? "unknown")
         print(reader.text())
         return 0
     }

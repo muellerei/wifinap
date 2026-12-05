@@ -8,6 +8,7 @@ public enum Subcommand: String, CaseIterable, Sendable {
 
 public let usageText = """
 usage: wifinap <command>
+       wifinap --version
 
 commands:
   run         run the service (started by the LaunchAgent)

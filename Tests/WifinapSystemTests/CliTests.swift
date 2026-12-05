@@ -202,13 +202,13 @@ final class Holder: @unchecked Sendable {
 @Suite struct StatusReaderTests {
     func reader(dir: URL, runner: FakeRunner, now: Date = Date(timeIntervalSince1970: 1_796_000_000)) -> StatusReader {
         StatusReader(directory: dir, runner: runner, settings: { Settings(exemptClamshell: false, keepMuted: true, onlyOnBattery: true) },
-                     lid: { .open }, wifi: { .on }, bluetooth: { (.off, nil) }, now: { now })
+                     lid: { .open }, wifi: { .on }, bluetooth: { (.off, nil) }, now: { now }, version: "9.8.7")
     }
 
     @Test func showsServiceNotRunningWithoutALockHolder() throws {
         let dir = Paths.supportDirectory(home: try tempHome().path)
         let text = reader(dir: dir, runner: FakeRunner()).text()
-        #expect(text.hasPrefix("service: not running\nlid: open\nwifi: on\nbluetooth: off\nsaved: none\n"))
+        #expect(text.hasPrefix("version: 9.8.7\nservice: not running\nlid: open\nwifi: on\nbluetooth: off\nsaved: none\n"))
         #expect(text.contains("keepMuted: true"))
         #expect(text.contains("onlyOnBattery: true"))
     }
@@ -239,9 +239,9 @@ final class Holder: @unchecked Sendable {
         let dir = Paths.supportDirectory(home: try tempHome().path)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let held = try RunLock.tryAcquire(path: dir.appendingPathComponent("run.lock").path)
-        #expect(reader(dir: dir, runner: FakeRunner()).text().hasPrefix("service: running\n"))
+        #expect(reader(dir: dir, runner: FakeRunner()).text().hasPrefix("version: 9.8.7\nservice: running\n"))
         withExtendedLifetime(held) {}
-        #expect(reader(dir: dir, runner: FakeRunner()).text().hasPrefix("service: running\n"))
+        #expect(reader(dir: dir, runner: FakeRunner()).text().hasPrefix("version: 9.8.7\nservice: running\n"))
     }
 
     @Test func freeLockMeansNotRunningAndIsLeftFree() throws {
@@ -249,7 +249,7 @@ final class Holder: @unchecked Sendable {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let path = dir.appendingPathComponent("run.lock").path
         try RunLock.tryAcquire(path: path).map { _ in }
-        #expect(reader(dir: dir, runner: FakeRunner()).text().hasPrefix("service: not running\n"))
+        #expect(reader(dir: dir, runner: FakeRunner()).text().contains("\nservice: not running\n"))
         #expect(try RunLock.tryAcquire(path: path) != nil)
     }
 

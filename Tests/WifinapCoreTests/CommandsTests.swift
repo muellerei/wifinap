@@ -106,8 +106,9 @@ import Testing
     let at = Date(timeIntervalSince1970: 1_796_000_000)
 
     func snapshot(running: Bool = true, saved: SavedStatus = .none,
-                  settings: Settings = Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true)) -> StatusSnapshot {
-        StatusSnapshot(serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
+                  settings: Settings = Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true),
+                  version: String = "1.2.3") -> StatusSnapshot {
+        StatusSnapshot(version: version, serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
                        bluetoothMissingReason: nil, saved: saved, settings: settings, now: at)
     }
 
@@ -130,13 +131,13 @@ import Testing
     @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {
         let text = Commands.statusText(snapshot(), log: .lines(["line one", "line two"]))
         #expect(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) == [
-            "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none", "paused: no",
+            "version: 1.2.3", "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none", "paused: no",
             "exemptClamshell: true", "keepMuted: false", "onlyOnBattery: true", "", "line one", "line two",
         ])
     }
 
     @Test func serviceNotRunningIsSaid() {
-        #expect(Commands.statusText(snapshot(running: false), log: .lines([])).hasPrefix("service: not running\n"))
+        #expect(Commands.statusText(snapshot(running: false), log: .lines([])).hasPrefix("version: 1.2.3\nservice: not running\n"))
     }
 
     @Test func missingModuleIsShown() {
@@ -266,6 +267,18 @@ import Testing
         #expect(Commands.parseUninstall(["--purge"]) == .success(true))
         #expect(Commands.parseUninstall(["--all"]).failureValue?.exitCode == 2)
         #expect(Commands.parseUninstall(["--purge", "x"]).failureValue?.exitCode == 2)
+    }
+
+    @Test func versionLineNamesTheProgramAndTheVersion() {
+        #expect(Commands.versionLine("0.1.0-beta.1") == "wifinap 0.1.0-beta.1")
+        #expect(Commands.versionLine(nil) == "wifinap unknown")
+    }
+
+    @Test func versionTakesNoArguments() {
+        #expect(Commands.parseVersion([]).failureValue == nil)
+        let error = Commands.parseVersion(["x"]).failureValue
+        #expect(error?.exitCode == 2)
+        #expect(error?.message == "wifinap --version: takes no arguments")
     }
 
     @Test func installAndStatusTakeNoArguments() {

@@ -12,6 +12,11 @@ import Testing
         #expect(Subcommand(argument: name) == nil)
     }
 
+    @Test func versionIsAnOptionAndNotASubcommand() {
+        #expect(Subcommand(argument: "--version") == nil)
+        #expect(usageText.contains("--version"))
+    }
+
     @Test func usageListsEverySubcommand() {
         for command in Subcommand.allCases {
             #expect(usageText.contains(command.rawValue))

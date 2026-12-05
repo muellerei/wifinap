@@ -36,3 +36,28 @@ import WifinapCore
         #expect(cut.dropLast(3).allSatisfy { $0 == "ä" })
     }
 }
+
+@Suite struct VersionTests {
+    private static var root: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    @Test func infoPlistVersionEqualsTheNewestChangelogRelease() throws {
+        let plist = try #require(
+            PropertyListSerialization.propertyList(
+                from: Data(contentsOf: Self.root.appendingPathComponent("Support/Info.plist")),
+                format: nil) as? [String: Any])
+        let changelog = try String(contentsOf: Self.root.appendingPathComponent("CHANGELOG.md"), encoding: .utf8)
+        let release = try #require(changelog.split(separator: "\n").first { $0.hasPrefix("## [") && !$0.hasPrefix("## [Unreleased]") })
+        let version = try #require(release.dropFirst(4).split(separator: "]").first)
+        #expect(plist["CFBundleShortVersionString"] as? String == String(version))
+    }
+
+    @Test func readsNothingWithoutAnEmbeddedPlist() {
+        // The test runner has no embedded Info.plist with a short version string of its own.
+        #expect(ProgramVersion.read(from: [:]) == nil)
+        #expect(ProgramVersion.read(from: ["CFBundleShortVersionString": "1.0"]) == "1.0")
+        #expect(ProgramVersion.read(from: ["CFBundleShortVersionString": ""]) == nil)
+    }
+}

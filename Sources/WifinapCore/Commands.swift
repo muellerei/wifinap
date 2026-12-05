@@ -111,6 +111,17 @@ public enum Commands {
             : .failure(CommandError(message: "wifinap \(command.rawValue): takes no arguments"))
     }
 
+    /// The line `wifinap --version` prints; `nil` when the program carries no version.
+    public static func versionLine(_ version: String?) -> String {
+        "wifinap \(version ?? "unknown")"
+    }
+
+    /// `--version` takes no arguments.
+    public static func parseVersion(_ arguments: [String]) -> Result<Void, CommandError> {
+        arguments.isEmpty ? .success(())
+            : .failure(CommandError(message: "wifinap --version: takes no arguments"))
+    }
+
     // MARK: status
 
     public static let logPredicate = "subsystem == \"\(bundleIdentifier)\""
@@ -126,6 +137,7 @@ public enum Commands {
     /// protocol lines (or the hint when the log cannot be read).
     public static func statusText(_ status: StatusSnapshot, log: LogOutcome, timeZone: TimeZone = .current) -> String {
         var out = [
+            "version: \(status.version)",
             "service: \(status.serviceRunning ? "running" : "not running")",
             "lid: \(status.lid.rawValue)",
             "wifi: \(word(status.wifi))\(wifiNote(status))",
@@ -237,6 +249,8 @@ public enum BluetoothMissingReason: Sendable, Equatable {
 }
 
 public struct StatusSnapshot: Sendable, Equatable {
+    /// The program's version, or `unknown`.
+    public var version: String
     public var serviceRunning: Bool
     public var lid: LidReading
     public var wifi: RadioReading
@@ -252,11 +266,12 @@ public struct StatusSnapshot: Sendable, Equatable {
     /// For judging whether a pause is still on.
     public var now: Date
 
-    public init(serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
+    public init(version: String = "unknown", serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
                 bluetoothMissingReason: BluetoothMissingReason?,
                 bluetoothAuthorization: BluetoothAuthorization = .allowedAlways,
                 wifiNeedsAdministrator: Bool = false, wifiLastFailure: String? = nil,
                 saved: SavedStatus, settings: Settings, now: Date = Date()) {
+        self.version = version
         self.serviceRunning = serviceRunning
         self.lid = lid
         self.wifi = wifi

@@ -7,6 +7,15 @@ func printError(_ text: String) {
 }
 
 let arguments = CommandLine.arguments.dropFirst()
+if arguments.first == "--version" {
+    if case .failure(let error) = Commands.parseVersion(Array(arguments.dropFirst())) {
+        printError(error.message)
+        printError(usageText)
+        exit(error.exitCode)
+    }
+    print(Commands.versionLine(ProgramVersion.current))
+    exit(0)
+}
 guard let first = arguments.first, let command = Subcommand(argument: first) else {
     printError(usageText)
     exit(2)
