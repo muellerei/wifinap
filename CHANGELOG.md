@@ -2,6 +2,12 @@
 
 All notable changes to wifinap are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Install with Homebrew: `brew install muellerei/tap/wifinap`, then `wifinap install`. The formula builds from the release source.
+
 ## [0.1.0-beta.1] - 2026-12-05
 
 First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery and with an external display, with and without Bluetooth headphones. macOS 13, 14, 26 and 27 and Intel Macs were not tried.

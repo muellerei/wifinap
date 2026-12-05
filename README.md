@@ -36,6 +36,17 @@ The reason: a Mac with the lid closed is not always asleep. Now and then it wake
 
 You need the Command Line Tools (`xcode-select --install`) with Swift 6; Xcode is not needed. wifinap targets macOS 13 or later and has been tried by hand on macOS 15.7.3 only (see [Tested on](#tested-on)).
 
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install muellerei/tap/wifinap
+wifinap install
+```
+
+Homebrew builds it from source too, which took about a minute on the test Mac. `wifinap install` writes the LaunchAgent with the Homebrew path (`/opt/homebrew/bin/wifinap`), which stays valid across `brew upgrade`. After an upgrade, run `wifinap install` again so the service restarts with the new program.
+
+Without Homebrew:
+
 ```bash
 git clone https://github.com/muellerei/wifinap.git
 cd wifinap
@@ -191,7 +202,7 @@ log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
 wifinap uninstall
 ```
 
-It restores what is remembered and removes the LaunchAgent. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone.
+It restores what is remembered and removes the LaunchAgent. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone. With Homebrew, run `wifinap uninstall` first and `brew uninstall wifinap` after it.
 
 ## What it can reach
 
