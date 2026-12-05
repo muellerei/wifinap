@@ -7,6 +7,7 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 ### Added
 
 - Install with Homebrew: `brew install muellerei/tap/wifinap`, then `wifinap install`. The formula builds from the release source.
+- A limit: tools that keep a closed Mac awake without an external display (`pmset disablesleep 1`) lose the network with wifinap; the limits name `wifinap pause` as the way out.
 
 ## [0.1.0-beta.1] - 2026-12-05
 

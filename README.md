@@ -218,6 +218,7 @@ It restores what is remembered and removes the LaunchAgent. `--purge` also remov
 - **Tried by hand on macOS 15.7.3 only.** CI builds and tests on macOS 15 and 26; see [Tested on](#tested-on).
 - **Bluetooth uses a private macOS function.** A macOS update can remove it. Then wifinap logs it and `wifinap status` shows `bluetooth: missing`; Wi-Fi and sound keep working.
 - **Clamshell mode:** with an external display, a Bluetooth mouse or keyboard is off until Bluetooth is on again (open the lid or switch it on yourself).
+- **Tools that keep a closed Mac awake** (`pmset disablesleep 1`, as used to let an agent keep working with the lid closed): without an external display, wifinap still switches Wi-Fi and Bluetooth off when the lid closes, so the work loses the network. Run `wifinap pause` for that time.
 - **Battery savings are not shown.** A rough comparison of nights, made for another question (a feature flag), was not reliable, because the battery gauge jumped.
 
 All limits, with details: [docs/limits.md](docs/limits.md).
