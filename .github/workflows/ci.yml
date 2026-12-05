@@ -4,8 +4,14 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    # Runs take 2 to 3.5 minutes; without a limit a hung job holds a runner for the 6 hour default.
+    timeout-minutes: 20
     # Pinned images, not the floating latest label: an image change must not alter the build unnoticed.
     # A newer macOS joins as its own row once GitHub offers it. The Intel row only
     # proves the package builds and the tests pass there; it cannot catch hardware faults.
@@ -18,12 +24,17 @@ jobs:
       - uses: actions/checkout@v7
       - name: macOS version
         run: sw_vers
-      - run: swift build -c release
-      - name: Bind the Info.plist by signing again
-        run: codesign --force -s - "$(swift build -c release --show-bin-path)/wifinap"
-      - run: swift test
+      - name: Info.plist is well-formed
+        run: plutil -lint Support/Info.plist
+      # Warnings fail CI only; `make build` leaves them alone so a newer Swift cannot break an install.
+      - run: swift build -c release -Xswiftc -warnings-as-errors
       - name: Locate release binaries
-        run: echo "BIN=$(swift build -c release --show-bin-path)" >> "$GITHUB_ENV"
+        run: echo "BIN=$(swift build -c release -Xswiftc -warnings-as-errors --show-bin-path)" >> "$GITHUB_ENV"
+      - name: Bind the Info.plist by signing again
+        run: codesign --force -s - "$BIN/wifinap"
+      - name: Signature is valid
+        run: codesign --verify --strict --verbose=2 "$BIN/wifinap"
+      - run: swift test
       - name: Embedded Info.plist is present in wifinap
         run: otool -P "$BIN/wifinap" | grep -q NSBluetoothAlwaysUsageDescription
       - name: Info.plist is bound to the signature
