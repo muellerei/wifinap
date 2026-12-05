@@ -20,6 +20,7 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 ### Changed
 
 - CI stops a job after 20 minutes, cancels an older run when a newer push arrives on the same ref, lints the `Info.plist`, checks the signature with `codesign --verify --strict`, and builds the release with warnings as errors. `make build` keeps warnings as warnings, so a newer Swift cannot break an install from source.
+- The limit "Slow Bluetooth" now says when the first Bluetooth access is slow: after installing a new build (measured about 6 seconds), not after every start (a restart of the same build took 12 ms). It also names the two log lines at that start that look like errors and are harmless.
 - Dependabot checks the GitHub Actions weekly and proposes a new version only after it has been out for seven days.
 
 ### Fixed
