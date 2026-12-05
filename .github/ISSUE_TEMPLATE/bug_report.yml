@@ -18,6 +18,21 @@ body:
       label: macOS version
       description: "Run `sw_vers -productVersion` in Terminal and paste the result."
       placeholder: "for example 15.7.3"
+  - type: input
+    id: version
+    attributes:
+      label: wifinap version
+      description: "Run `wifinap --version` in Terminal and paste the result. If your build does not know that command, \"0.1.0-beta.1 or older\" is enough."
+      placeholder: "for example wifinap 0.1.0-beta.1"
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      description: Optional, it helps to know which build you run.
+      options:
+        - Homebrew
+        - make install from source
+        - Other
   - type: dropdown
     id: monitor
     attributes:

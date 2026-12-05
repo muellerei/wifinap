@@ -13,7 +13,8 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 - `docs/night-wakes.md`: a table of the wake reasons seen on the test Mac, how far back `pmset -g log` reached there (about seven days), and a report from another Mac (a wake loop with reason `wifibt ... centauri` on macOS 27) with a command to count it. Not measured on the test Mac.
 - A pull request form with a few short questions: what changes and why, which Mac and macOS, and what could not be checked.
 - Two limits: a second tool that switches Wi-Fi or Bluetooth acts on the same radios (what happens with both is not measured), and wifinap switches only the first Wi-Fi interface CoreWLAN reports (a second one, such as a USB adapter, is left alone and has not been tried).
-
+- `wifinap --version` prints the version, and `wifinap status` starts with a `version:` line. The version is read from the program itself, and a test keeps it equal to the newest release in this changelog.
+- The bug form asks for the wifinap version and for how it was installed (Homebrew, `make install` from source, other). Both are optional.
 - A test that the README command table and the help text name every command the program knows.
 
 ### Changed

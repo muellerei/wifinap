@@ -67,6 +67,7 @@ wifinap status
 
 ```text
 $ wifinap status
+version: 0.1.0-beta.1
 service: running
 lid: open
 wifi: on
@@ -180,7 +181,8 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 |---|---|
 | `wifinap install` | Writes the LaunchAgent and loads it. `make install` runs it. |
 | `wifinap uninstall [--purge]` | Stops the service and restores what is remembered, then removes the LaunchAgent and the remembered state. `--purge` also removes the options and a pause. |
-| `wifinap status` | Shows service, radios, saved state and the recent log. |
+| `wifinap status` | Shows version, service, radios, saved state and the recent log. |
+| `wifinap --version` | Prints the version of the program, for example `wifinap 0.1.0-beta.1`. |
 | `wifinap config [<option> [true\|false]]` | Shows all options, shows one, or sets one. |
 | `wifinap pause [30m\|2h\|1d]` | Leaves the radios alone for a while, or until `resume`. |
 | `wifinap resume` | Ends a pause. |

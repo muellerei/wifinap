@@ -6,6 +6,7 @@
 
 | Line | Values |
 |---|---|
+| `version` | the version of the `wifinap` program you ran, for example `0.1.0-beta.1`, or `unknown` when that program carries no embedded `Info.plist`. `wifinap --version` prints the same value. It is the program you called, not necessarily the running service: after `brew upgrade` the service keeps running the old program until you run `wifinap install` again |
 | `service` | `running` (a service holds the lock, also one started by hand with `wifinap run`) or `not running` |
 | `lid` | `open`, `closed` or `unknown` |
 | `wifi`, `bluetooth` | `on`, `off`, `missing` (no module, or no control function) or `unreadable`; see the notes below for what can follow in brackets |
