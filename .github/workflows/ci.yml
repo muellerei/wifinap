@@ -15,7 +15,7 @@ jobs:
         os: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: macOS version
         run: sw_vers
       - run: swift build -c release
