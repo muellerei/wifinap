@@ -34,5 +34,5 @@ If the log of the past 24 hours holds no line of wifinap, the log part reads `(n
 The log lines come from `/usr/bin/log show` for the subsystem `net.muellerei.wifinap`. If your account is not allowed to read them, `status` shows everything else and prints the command to run with `sudo`. The same lines are available by hand:
 
 ```bash
-log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
+/usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
 ```

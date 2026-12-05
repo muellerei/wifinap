@@ -9,6 +9,10 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 - Install with Homebrew: `brew install muellerei/tap/wifinap`, then `wifinap install`. The formula builds from the release source.
 - A limit: tools that keep a closed Mac awake without an external display (`pmset disablesleep 1`) lose the network with wifinap; the limits name `wifinap pause` as the way out.
 
+### Fixed
+
+- The `log show` commands in the README, `docs/testing.md` and `docs/status.md` failed in zsh, the default shell on macOS, because zsh has a builtin named `log` (`zsh:log:1: too many arguments`). They now call `/usr/bin/log`.
+
 ## [0.1.0-beta.1] - 2026-12-05
 
 First version. Tried by hand on one MacBook Air with macOS 15.7.3, on battery and with an external display, with and without Bluetooth headphones. macOS 13, 14, 26 and 27 and Intel Macs were not tried.

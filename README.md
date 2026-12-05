@@ -193,7 +193,7 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 `wifinap status` prints one `key: value` line per item, then the last ten log lines of the past 24 hours, and exits with 0 even when the service is not running. What each line can say, including `bluetooth: missing`, `not authorized` and the notes on `wifi`, is in [docs/status.md](docs/status.md). The log lines are also available by hand:
 
 ```bash
-log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
+/usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
 ```
 
 ## Uninstall

@@ -81,7 +81,7 @@ swift build -c release
 These three runs check the differences listed in [How it differs](../README.md#how-it-differs) on your own Mac. They need the service installed (`make install`) and running; `wifinap status` should say `service: running`. To read the log of a run:
 
 ```bash
-log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 10m
+/usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 10m
 ```
 
 ### Bluetooth you switched off stays off
