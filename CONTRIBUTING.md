@@ -56,6 +56,8 @@ A few things help a pull request go in smoothly. None of them is a hurdle, and n
 - A line under `[Unreleased]` in `CHANGELOG.md` when behaviour changes.
 - One thought per pull request, with a short subject line in English ("Restore sound when a headphone reconnects late").
 
+The pull request form has a few short questions: what changes and why, which Mac and macOS you tried it on, and what you could not check. Answer what you can and skip the rest.
+
 Not sure about any of it? Open the pull request anyway and we'll sort it out together. It doesn't need an issue first, and a change written with an AI tool is welcome too. Please run the checks and read the diff yourself before you send it.
 
 ## Things to talk about first
