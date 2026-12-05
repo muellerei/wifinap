@@ -585,12 +585,14 @@ final class Harness {
     @Test func slowMuteIsAbandonedAfter300MillisecondsAndTheRadiosStillGoOff() async throws {
         let h = try Harness()
         h.audio.devices = [speaker]
-        h.audio.muteDelay = 1
+        // The mute hangs for 3 s; finishing well under that shows the 300 ms limit cut it off.
+        // The 2 s bound leaves room for slow CI runners (0.91 s was measured on an Intel runner).
+        h.audio.muteDelay = 3
         h.lid.closed = true
         h.send(.lidClosed(causesSleep: true))
         let started = Date()
         await h.service.waitUntilIdle()
-        #expect(Date().timeIntervalSince(started) < 0.9)
+        #expect(Date().timeIntervalSince(started) < 2)
         #expect(h.log.lines.contains { $0.hasPrefix("E ") && $0.contains("audio mute: no answer") })
         #expect(h.radios.calls == ["wifi off", "bluetooth off"])
     }
