@@ -76,7 +76,9 @@ final class FakeController: @unchecked Sendable {
         #expect(!result.succeeded)
         #expect(result.error == "read back on, wanted off")
         #expect(result.attempts == 1)
-        #expect(elapsed >= 0.3 && elapsed < 0.6)
+        // The upper bound catches the default limit (2 s) being used instead of the 0.3 s passed in.
+        // It leaves room for a busy machine: up to 0.53 s was measured locally, too close to 0.6 s.
+        #expect(elapsed >= 0.3 && elapsed < 1.5)
     }
 
     @Test func hangingGetFailsWithTimedOut() {
