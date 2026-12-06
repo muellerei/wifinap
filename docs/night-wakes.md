@@ -6,6 +6,16 @@ This is a note for readers who want fewer wake-ups, not part of the tool. wifina
 
 What it does is turn Wi-Fi and Bluetooth off before those wakes. On the Mac this was measured on (a MacBook Air with macOS 15.7.3), the power log showed 58 dark wakes (the Mac wakes for a short while with the display off and the lid closed, to run maintenance and let apps reach the network) in eight days, mostly hourly and 45 seconds long. During them, apps tried to reach the network, up to 949 attempts in one wake. Wi-Fi was off, switched by hand, and every attempt failed with "No network route".
 
+## Start with `status`
+
+`wifinap status` shows the last sleep of three hours or more: how many wakes there were and which were unusual, each with its time, type and reason (see [The last sleep](status.md#the-last-sleep)). That is the first look. For details of a wake, such as which process asked for it, read the power log around its time:
+
+```bash
+pmset -g log
+```
+
+The log goes back about a week (see below); `status` keeps only the last sleep.
+
 ## Ways to reduce them
 
 Ways to reduce the wakes, from reading the system, the man page and third-party reports:

@@ -93,6 +93,15 @@ onlyOnBattery: false
 
 </details>
 
+After a sleep of three hours or more, `status` also shows the last one, with the wakes that were not the usual kind. This is an invented example, not a real run:
+
+```text
+last sleep: 2026-01-14T23:40:12+0100 to 2026-01-15T07:05:51+0100 (7 h 26 min), wakes: 7, unusual: 1
+unusual wake: 2026-01-15T06:31:08+0100 Notification (AOP.OutboxNotEmpty spu_queue_overflow_ep40)
+```
+
+The lines come right after `paused:`. Before the first long sleep, the line reads `last sleep: none recorded`. What "unusual" means is in [docs/status.md](docs/status.md#the-last-sleep).
+
 ## Why
 
 During those wakes apps try to get online. In the measurement above Wi-Fi was off, switched by hand before closing the lid, and every attempt failed with "No network route". wifinap does that switch-off for you, for Bluetooth too, and puts everything back when you open the lid. It also mutes every physical sound output while the lid is closed.
@@ -153,6 +162,8 @@ When the lid opens, it switches on only what was on before, and puts the mute st
 
 - It does not react to sleep with the lid open. Closing the lid is the trigger; if the Mac goes to idle sleep with the lid open, nothing is switched. (Sleep with the lid already closed counts as closing.) The same holds when another app puts the Mac to sleep: on the test Mac, AlDente Pro 1.40.2 did so seven times in two days, twice after the lid had been open again for a second. `pmset -g log | grep "Software Sleep pid="` shows which process asked for sleep.
 - It does not stop the Mac from waking up at night. See [Fewer night wakes](#fewer-night-wakes).
+- It does not show battery use. The last sleep in `status` counts wakes; it does not measure what they cost.
+- It does not show who asked for a sleep or a wake. A sleep that another app asks for (`Software Sleep`) and the sender of a full wake stay in `pmset -g log`; `status` shows the type and the reason of a wake only.
 - It has no menu bar icon and no window.
 
 ## Options
@@ -180,8 +191,8 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 | Command | What it does |
 |---|---|
 | `wifinap install` | Writes the LaunchAgent and loads it. `make install` runs it. |
-| `wifinap uninstall [--purge]` | Stops the service and restores what is remembered, then removes the LaunchAgent and the remembered state. `--purge` also removes the options and a pause. |
-| `wifinap status` | Shows version, service, radios, saved state and the recent log. |
+| `wifinap uninstall [--purge]` | Stops the service and restores what is remembered, then removes the LaunchAgent, the remembered state and the sleep record. `--purge` also removes the options and a pause. |
+| `wifinap status` | Shows version, service, radios, saved state, the last long sleep and the recent log. |
 | `wifinap --version` | Prints the version of the program, for example `wifinap 0.1.0-beta.1`. |
 | `wifinap config [<option> [true\|false]]` | Shows all options, shows one, or sets one. |
 | `wifinap pause [30m\|2h\|1d]` | Leaves the radios alone for a while, or until `resume`. |
@@ -192,7 +203,7 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 
 ## Status
 
-`wifinap status` prints one `key: value` line per item, then the last ten log lines of the past 24 hours, and exits with 0 even when the service is not running. What each line can say, including `bluetooth: missing`, `not authorized` and the notes on `wifi`, is in [docs/status.md](docs/status.md). The log lines are also available by hand:
+`wifinap status` prints one `key: value` line per item (the key `last sleep` has a space in it, and `unusual wake` can appear several times), then the last ten log lines of the past 24 hours, and exits with 0 even when the service is not running. What each line can say, including `bluetooth: missing`, `not authorized` and the notes on `wifi`, is in [docs/status.md](docs/status.md). The log lines are also available by hand:
 
 ```bash
 /usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
@@ -204,16 +215,16 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 wifinap uninstall
 ```
 
-It restores what is remembered and removes the LaunchAgent. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone. With Homebrew, run `wifinap uninstall` first and `brew uninstall wifinap` after it.
+It restores what is remembered and removes the LaunchAgent, the remembered state and the sleep record. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone. With Homebrew, run `wifinap uninstall` first and `brew uninstall wifinap` after it.
 
 ## What it can reach
 
 - **Network:** nothing. The program has no network code and opens no connection.
 - **Rights:** it runs as you, in your login session, and needs no administrator rights.
-- **Files:** the saved state and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. For a Bluetooth output that device ID is the hardware address of the device, and the file stays on your Mac. It holds no network names and no list of paired devices. A sound entry is done once its sound is put back; one that is not put back within ten minutes of the restore expires and stays in the file until the next lid close replaces it.
+- **Files:** the saved state, the sleep record (`sleep.json`: start, end and the time, reason and type of each wake of the last sleep of three hours or more) and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. For a Bluetooth output that device ID is the hardware address of the device, and the file stays on your Mac. It holds no network names and no list of paired devices. A sound entry is done once its sound is put back; one that is not put back within ten minutes of the restore expires and stays in the file until the next lid close replaces it.
 - **Log:** the system log, subsystem `net.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
 - **Programs it starts:** `/bin/launchctl` on install and uninstall, `/usr/bin/log` for `wifinap status`.
-- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). It reads the power source at every event (for `onlyOnBattery`), and every 10 seconds in clamshell mode it reads the state of the radios. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
+- **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). It reads the power source at every event (for `onlyOnBattery`), and every 10 seconds in clamshell mode it reads the state of the radios. For the sleep record it reads the time and reason of the last wake (`kern.waketime`, `kern.wakereason`), the wake type macOS reports, and the boot time (`kern.boottime`); all of these are read-only. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
 
 ## Limits
 

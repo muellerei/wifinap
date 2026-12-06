@@ -18,16 +18,19 @@ The tests never touch your Wi-Fi, Bluetooth or sound. The radios, the sound devi
 
 - `DecisionTests`: `decide`, the function from an event and the current situation to a list of actions. Lid close and open, sleep with the lid open or closed, a wake with the lid closed, a repeated lid message, clamshell mode, the options, a pause, mains power, sound, restore, and `uninstall`.
 - `SavedStateTests`: the format of the remembered state, the ten-minute window for sound entries, and the rule that decides when a radio counts as switched on by hand.
-- `CommandParsingTests` and `CommandsTests`: the subcommands, `config`, the duration of `pause`, and the text of `wifinap status` (each line, `missing`, `not authorized`, the Wi-Fi notes, the log tail).
+- `CommandParsingTests` and `CommandsTests`: the subcommands, `config`, the duration of `pause`, and the text of `wifinap status` (each line, `missing`, `not authorized`, the Wi-Fi notes, the last sleep, the log tail).
+- `SleepTrackerTests` and `WakeKindTests`: the sleep record from a sequence of messages (a whole night replayed from measured values, when a sleep begins and ends, wakes that count once, the lines in the log) and the rules for usual wakes, each with a counter-check.
+- `SleepResumeTests`: what happens to an open sleep when the service starts: dropped after a restart of the Mac or a missed end, otherwise continued with a gap.
 
 **`WifinapSystemTests`: the adapters and the service, against stand-ins.**
 
-- `RunServiceTests`: the service from event to switch. Order of the steps, sound before the radios, the two-second confirmation of sleep even when Bluetooth hangs, a restore that sleep cuts short, quick close and open one after the other, a pause, `onlyOnBattery`, and the hand-switch check in clamshell mode.
+- `RunServiceTests`: the service from event to switch. Order of the steps, sound before the radios, the two-second confirmation of sleep even when Bluetooth hangs, a restore that sleep cuts short, quick close and open one after the other, a pause, `onlyOnBattery`, and the hand-switch check in clamshell mode, and the sleep record: written beside the switching without delaying the sleep confirmation, and loaded when the service starts.
 - `BluetoothTests`: switching with read-back, the second attempt when switching on, a function that is missing or answers something unknown, and the permission read.
 - `TimeBudgetTests`: the time limits of the calls (see [Time limits](design.md#time-limits)).
 - `StateStoreTests` and `SettingsStoreTests`: `state.json` (atomic write, a damaged file, another version) and the options and the pause in the defaults.
+- `SleepStoreTests`: `sleep.json` (write and read back with milliseconds, a damaged file, another version) and the read-only wake readings.
 - `RunLockTests`: the single-instance lock, including that it ends with its process.
-- `CliTests`: `install` and `uninstall` against a recording stand-in for `launchctl`, and `status` against a lock that is held or free.
+- `CliTests`: `install` and `uninstall` against a recording stand-in for `launchctl` (`uninstall` also removes `sleep.json`), and `status` against a lock that is held or free.
 - `LogSubsystemTests`: the log subsystem name against the embedded `Info.plist`, and the cut of long log lines.
 
 ## CI

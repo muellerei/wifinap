@@ -8,6 +8,8 @@ import WifinapCore
 private let messageCanSystemSleep: UInt32 = 0xe000_0270
 /// `kIOMessageSystemWillSleep` (IOMessage.h)
 private let messageWillSleep: UInt32 = 0xe000_0280
+/// `kIOMessageSystemWillPowerOn` (IOMessage.h)
+private let messageWillPowerOn: UInt32 = 0xe000_0320
 /// `kIOMessageSystemHasPoweredOn` (IOMessage.h)
 private let messageHasPoweredOn: UInt32 = 0xe000_0300
 /// `kIOPMMessageClamshellStateChange` (IOPM.h)
@@ -21,12 +23,23 @@ private let clamshellSleepBit: UInt = 1 << 1
 /// 150 to 160 ms before "opened" when the lid goes up (measured).
 let lidDebounce: TimeInterval = 0.3
 
+/// A message as macOS sent it: before debouncing and before any acknowledgement. The sleep
+/// record watches these; `Event` stays what drives switching.
+public enum RawPowerMessage: Equatable, Sendable {
+    case canSystemSleep
+    case willSleep
+    case willPowerOn
+    case hasPoweredOn
+    case clamshell(closed: Bool)
+}
+
 /// Power and lid messages from macOS, as `WifinapCore.Event`, on the main actor.
 /// Must be created and used on the main thread with the main run loop running.
 @MainActor
 public final class PowerEvents {
     public private(set) var awake = true
     private let handler: @MainActor (Event) -> Void
+    private let onRaw: @MainActor (RawPowerMessage) -> Void
     private var rootPort: io_connect_t = 0
     private var powerNotifier: io_object_t = 0
     private var lidNotifier: io_object_t = 0
@@ -36,8 +49,26 @@ public final class PowerEvents {
 
     /// `handler` receives every event on the main actor. For `.willSleep` it must call
     /// `acknowledgeWillSleep()` in time; `.canSystemSleep` is acknowledged here at once.
-    public init(handler: @escaping @MainActor (Event) -> Void) {
+    /// `onRaw` gets every power and clamshell message first, before `handler` and before any
+    /// acknowledgement, without debouncing.
+    public init(handler: @escaping @MainActor (Event) -> Void,
+                onRaw: @escaping @MainActor (RawPowerMessage) -> Void = { _ in }) {
         self.handler = handler
+        self.onRaw = onRaw
+    }
+
+    nonisolated static func rawMessage(power type: UInt32) -> RawPowerMessage? {
+        switch type {
+        case messageCanSystemSleep: .canSystemSleep
+        case messageWillSleep: .willSleep
+        case messageWillPowerOn: .willPowerOn
+        case messageHasPoweredOn: .hasPoweredOn
+        default: nil
+        }
+    }
+
+    nonisolated static func rawMessage(clamshellType type: UInt32, bits: UInt) -> RawPowerMessage? {
+        type == messageClamshellStateChange ? .clamshell(closed: bits & clamshellStateBit != 0) : nil
     }
 
     public func start() throws {
@@ -67,6 +98,7 @@ public final class PowerEvents {
 
     fileprivate func handlePower(type: UInt32, argument: UInt) {
         let id = Int(bitPattern: argument)
+        if let raw = Self.rawMessage(power: type) { onRaw(raw) }
         switch type {
         case messageCanSystemSleep:
             IOAllowPowerChange(rootPort, id)
@@ -89,6 +121,7 @@ public final class PowerEvents {
     fileprivate func handleLid(type: UInt32, argument: UInt) {
         guard type == messageClamshellStateChange else { return }
         let bits = argument
+        if let raw = Self.rawMessage(clamshellType: type, bits: bits) { onRaw(raw) }
         if bits & clamshellStateBit != 0 {
             let causesSleep = bits & clamshellSleepBit != 0
             pendingLidClosed?.cancel()

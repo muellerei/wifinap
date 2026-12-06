@@ -137,6 +137,31 @@ func tempHome() throws -> URL {
         #expect(!FileManager.default.fileExists(atPath: StateStore(directory: dir).fileURL.path))
     }
 
+    @Test func uninstallRemovesTheSleepFileEvenWhenItIsDamaged() async throws {
+        let (dir, agent, _) = try setup(nil)
+        let sleepStore = FileSleepStore(directory: dir)
+        try sleepStore.write(SleepFile(current: SleepRecord(start: Date(timeIntervalSince1970: 1_796_000_000)), last: nil))
+        let log = RecordingLog()
+        try await performUninstall(directory: dir, agent: agent, purge: nil, radios: FakeRadios(wifi: true, bluetooth: true),
+                                   audio: FakeAudio(), environment: environment(lidClosed: false), log: log, onWait: {})
+        #expect(!FileManager.default.fileExists(atPath: sleepStore.fileURL.path))
+        #expect(!log.contains("sleep record"))
+
+        let (dir2, agent2, _) = try setup(nil)
+        try FileManager.default.createDirectory(at: dir2, withIntermediateDirectories: true)
+        try Data("{broken".utf8).write(to: FileSleepStore(directory: dir2).fileURL)
+        try await performUninstall(directory: dir2, agent: agent2, purge: nil, radios: FakeRadios(wifi: true, bluetooth: true),
+                                   audio: FakeAudio(), environment: environment(lidClosed: false), log: log, onWait: {})
+        #expect(!FileManager.default.fileExists(atPath: FileSleepStore(directory: dir2).fileURL.path))
+    }
+
+    @Test func uninstallWithoutASleepFileCreatesNone() async throws {
+        let (dir, agent, _) = try setup(nil)
+        try await performUninstall(directory: dir, agent: agent, purge: nil, radios: FakeRadios(wifi: true, bluetooth: true),
+                                   audio: FakeAudio(), environment: environment(lidClosed: false), log: RecordingLog(), onWait: {})
+        #expect(!FileManager.default.fileExists(atPath: FileSleepStore(directory: dir).fileURL.path))
+    }
+
     @Test func nothingIsSwitchedOffAndAnUnsavedStateStillCleansUp() async throws {
         let (dir, agent, _) = try setup(nil)
         let radios = FakeRadios(wifi: true, bluetooth: false)
@@ -270,6 +295,39 @@ final class Holder: @unchecked Sendable {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try Data("{".utf8).write(to: StateStore(directory: dir).fileURL)
         #expect(reader(dir: dir, runner: FakeRunner()).text().contains("saved: unreadable"))
+    }
+
+    @Test func readsTheLastSleepFromTheSleepFile() throws {
+        let dir = Paths.supportDirectory(home: try tempHome().path)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var r = reader(dir: dir, runner: FakeRunner())
+        r.timeZone = .gmt
+        #expect(r.text().contains("\nlast sleep: none recorded\n"))
+        let last = SleepRecord(start: Date(timeIntervalSince1970: 1_796_000_000), end: Date(timeIntervalSince1970: 1_796_003_600),
+                               wakes: [WakeRecord(time: Date(timeIntervalSince1970: 1_796_001_000), reason: "x", type: "Notification")])
+        let open = SleepRecord(start: Date(timeIntervalSince1970: 1_796_010_000))
+        try FileSleepStore(directory: dir).write(SleepFile(current: open, last: last))
+        let text = r.text()
+        #expect(text.contains("\nlast sleep: 2026-11-30T00:53:20Z to 2026-11-30T01:53:20Z (1 h 0 min), wakes: 1, unusual: 1\n"))
+        #expect(text.contains("\nunusual wake: 2026-11-30T01:10:00Z Notification (x)\n"))
+    }
+
+    @Test func aSleepFileWithoutALastPhaseReadsAsNoneRecorded() throws {
+        let dir = Paths.supportDirectory(home: try tempHome().path)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileSleepStore(directory: dir).write(SleepFile(current: SleepRecord(start: Date()), last: nil))
+        #expect(reader(dir: dir, runner: FakeRunner()).text().contains("\nlast sleep: none recorded\n"))
+    }
+
+    @Test func aDamagedOrForeignSleepFileIsReportedNotThrown() throws {
+        let dir = Paths.supportDirectory(home: try tempHome().path)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = FileSleepStore(directory: dir).fileURL
+        try Data("{".utf8).write(to: file)
+        let expected = "\nlast sleep: unreadable (the file is damaged or from another version)\n"
+        #expect(reader(dir: dir, runner: FakeRunner()).text().contains(expected))
+        try Data(#"{"version": 99, "current": null, "last": null}"#.utf8).write(to: file)
+        #expect(reader(dir: dir, runner: FakeRunner()).text().contains(expected))
     }
 
     @Test func protocolLinesComeFromLogShowAndFailureGivesTheHint() throws {

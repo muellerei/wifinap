@@ -133,8 +133,9 @@ public enum Commands {
         return Array(lines.suffix(count))
     }
 
-    /// Text for `wifinap status`: one `key: value` line per item, an empty line, then the
-    /// protocol lines (or the hint when the log cannot be read).
+    /// Text for `wifinap status`: one `key: value` line per item (`last sleep` has a space in
+    /// its key, `unusual wake` can repeat), an empty line, then the protocol lines (or the hint
+    /// when the log cannot be read).
     public static func statusText(_ status: StatusSnapshot, log: LogOutcome, timeZone: TimeZone = .current) -> String {
         var out = [
             "version: \(status.version)",
@@ -145,6 +146,7 @@ public enum Commands {
             "saved: \(describe(status.saved, timeZone))",
             "paused: \(pauseWord(status.settings.pause, now: status.now, timeZone))",
         ]
+        out += sleepLines(status.lastSleep, timeZone)
         out += Commands.lines(status.settings)
         out.append("")
         switch log {
@@ -221,6 +223,34 @@ public enum Commands {
         date.formatted(Date.ISO8601FormatStyle(timeZone: timeZone))
     }
 
+    /// At most this many `unusual wake:` lines; the rest is counted in one more line.
+    private static let maxStatusUnusualLines = 5
+
+    private static func sleepLines(_ sleep: SleepStatus, _ timeZone: TimeZone) -> [String] {
+        switch sleep {
+        case .none: return ["last sleep: none recorded"]
+        case .unreadable: return ["last sleep: unreadable (the file is damaged or from another version)"]
+        case .recorded(let record):
+            // Judged now, not read from the file.
+            let unusual = record.wakes.filter { WakeKind.classify($0) == .unusual }.sorted { $0.time < $1.time }
+            let wakes = record.droppedWakes > 0 ? "\(SleepTracker.maxWakes)+" : String(record.wakes.count)
+            var first = "last sleep: \(time(record.start, timeZone))"
+            if let end = record.end {
+                // Elapsed time between the two instants, so a change of summer time does not matter.
+                let minutes = Int((end.timeIntervalSince(record.start) / 60).rounded())
+                first += " to \(time(end, timeZone)) (\(minutes / 60) h \(minutes % 60) min)"
+            }
+            first += ", wakes: \(wakes), unusual: \(unusual.count)"
+            if record.gap { first += ", incomplete (the service did not see all of it)" }
+            var lines = [first]
+            for wake in unusual.prefix(maxStatusUnusualLines) {
+                lines.append("unusual wake: \(time(wake.time, timeZone)) \(wake.type) (\(wake.reason))")
+            }
+            if unusual.count > maxStatusUnusualLines { lines.append("unusual wake: … and \(unusual.count - maxStatusUnusualLines) more") }
+            return lines
+        }
+    }
+
     private static func describe(_ saved: SavedStatus, _ timeZone: TimeZone) -> String {
         switch saved {
         case .none: return "none"
@@ -241,6 +271,14 @@ public enum SavedStatus: Sendable, Equatable {
     case unreadable
     /// `since` is `savedAt` for an active state, `restoredAt` otherwise.
     case state(active: Bool, since: Date, openAudio: Int)
+}
+
+/// The last long sleep phase, as `status` shows it.
+public enum SleepStatus: Sendable, Equatable {
+    case none
+    /// The file exists but cannot be used.
+    case unreadable
+    case recorded(SleepRecord)
 }
 
 /// Why Bluetooth reads as `missing`.
@@ -265,12 +303,14 @@ public struct StatusSnapshot: Sendable, Equatable {
     public var settings: Settings
     /// For judging whether a pause is still on.
     public var now: Date
+    public var lastSleep: SleepStatus
 
     public init(version: String = "unknown", serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
                 bluetoothMissingReason: BluetoothMissingReason?,
                 bluetoothAuthorization: BluetoothAuthorization = .allowedAlways,
                 wifiNeedsAdministrator: Bool = false, wifiLastFailure: String? = nil,
-                saved: SavedStatus, settings: Settings, now: Date = Date()) {
+                saved: SavedStatus, settings: Settings, now: Date = Date(),
+                lastSleep: SleepStatus = .none) {
         self.version = version
         self.serviceRunning = serviceRunning
         self.lid = lid
@@ -283,6 +323,7 @@ public struct StatusSnapshot: Sendable, Equatable {
         self.saved = saved
         self.settings = settings
         self.now = now
+        self.lastSleep = lastSleep
     }
 }
 

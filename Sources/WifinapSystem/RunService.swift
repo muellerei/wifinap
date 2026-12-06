@@ -23,6 +23,13 @@ final class RunService {
     private let wifiRetryDelay: TimeInterval
     private let takeOverFirstDelay: TimeInterval
     private let takeOverInterval: TimeInterval
+    private let wakeSource: any WakeReadingSource
+    private let sleepStore: any SleepStore
+    /// The sleep record. Fed by raw power messages, read and updated on the main actor only.
+    private var tracker = SleepTracker()
+    /// File writes of the sleep record, one after another, off the main actor. Nobody waits for them.
+    private let sleepQueue = DispatchQueue(label: "net.muellerei.wifinap.sleep-record")
+    private let sleepWriteErrors = OncePerPhase()
 
     /// Confirms a pending `WillSleep` (set by the code that owns `PowerEvents`).
     var acknowledgeWillSleep: @MainActor () -> Void = {}
@@ -44,7 +51,10 @@ final class RunService {
 
     init(radios: RadioControl, audio: AudioControl, store: StateStore, environment: RunEnvironment, log: RunLogger,
          sleepDeadline: TimeInterval = TimeBudget.sleepDeadline, wifiRetryDelay: TimeInterval = 2,
-         takeOverFirstDelay: TimeInterval = 10, takeOverInterval: TimeInterval = 10) {
+         takeOverFirstDelay: TimeInterval = 10, takeOverInterval: TimeInterval = 10,
+         wakeSource: any WakeReadingSource = WakeReader(), sleepStore: (any SleepStore)? = nil) {
+        self.wakeSource = wakeSource
+        self.sleepStore = sleepStore ?? FileSleepStore(directory: store.directory)
         self.wifiRetryDelay = wifiRetryDelay
         self.takeOverFirstDelay = takeOverFirstDelay
         self.takeOverInterval = takeOverInterval
@@ -60,6 +70,85 @@ final class RunService {
             // Treated as no saved state; the file stays until the next lid close overwrites it.
             log.error("saved state unusable (\(error)), treated as none")
         }
+    }
+
+    /// Loads the sleep record from its file. Called by `wifinap run` at start, not by the
+    /// initializer: `uninstall` builds a service too and must only delete the file. An unusable
+    /// file starts the record empty; the next phase writes a new file. An open phase is checked
+    /// first: it is dropped when it cannot be trusted, else continued with a gap, and the file
+    /// is written once either way.
+    func loadSleepRecord() {
+        let file: SleepFile?
+        do {
+            file = try sleepStore.read()
+        } catch {
+            log.error("sleep record unusable (\(error)), starting empty")
+            return
+        }
+        guard let file else { return }
+        guard var phase = file.current else {
+            tracker = SleepTracker(current: nil, last: file.last)
+            return
+        }
+        let boot = wakeSource.bootTime()
+        let lid = env.lid()?.closed
+        // The reading only matters for a closed lid.
+        let reading = lid == true ? wakeSource.read() : nil
+        switch SleepResume.decide(phase: phase, bootTime: boot, lidClosed: lid, reading: reading) {
+        case .drop(let reason):
+            tracker = SleepTracker(current: nil, last: file.last)
+            log.notice("sleep record dropped: \(reason)")
+        case .resume:
+            phase.gap = true
+            tracker = SleepTracker(current: phase, last: file.last)
+        }
+        writeSleepFile()
+    }
+
+    private func writeSleepFile() {
+        let file = SleepFile(current: tracker.current, last: tracker.last)
+        let store = sleepStore, log = self.log, errors = sleepWriteErrors
+        sleepQueue.async {
+            do {
+                try store.write(file)
+            } catch {
+                if errors.first() { log.error("sleep record write failed: \(error); continuing without it") }
+            }
+        }
+    }
+
+    /// Entry point for every raw power and clamshell message, before debouncing. Runs beside the
+    /// switching: it reads three values and hands the file write to its own queue.
+    func handleRaw(_ message: RawPowerMessage) {
+        let event: TrackerEvent = switch message {
+        case .canSystemSleep: .canSystemSleep
+        case .willSleep: .willSleep
+        case .willPowerOn: .willPowerOn
+        case .hasPoweredOn: .hasPoweredOn
+        case .clamshell(let closed): .clamshell(closed: closed)
+        }
+        feedTracker(event)
+    }
+
+    /// Returns when every sleep record write handed out so far has finished.
+    func waitForSleepWrites() async {
+        await withCheckedContinuation { continuation in sleepQueue.async { continuation.resume() } }
+    }
+
+    private func feedTracker(_ event: TrackerEvent) {
+        let wasOpen = tracker.current != nil
+        // Without a phase nothing is read; only `WillSleep` starts one.
+        let output = tracker.handle(event, reading: wasOpen ? wakeSource.read() : nil,
+                                    lidClosed: wasOpen ? env.lid()?.closed : nil, now: env.now())
+        if !wasOpen, tracker.current != nil { sleepWriteErrors.reset() }  // a new phase
+        for line in output.lines {
+            switch line.level {
+            case .notice: log.notice(line.text)
+            case .error: log.error(line.text)
+            }
+        }
+        guard output.needsWrite else { return }
+        writeSleepFile()
     }
 
     /// Warms up Bluetooth, then decides for `.started`.
@@ -87,6 +176,8 @@ final class RunService {
             if executingRestore { abortRestore = true }
         case .hasPoweredOn:
             awake = true
+        case .lidOpened:
+            feedTracker(.lidOpened)
         default:
             break
         }
@@ -506,5 +597,22 @@ private extension Action {
 
     var isFinishRadios: Bool {
         if case .finishRadios = self { true } else { false }
+    }
+}
+
+/// Lets something happen once, until `reset()`. Used from the main actor and the write queue.
+private final class OncePerPhase: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    /// `true` the first time after a reset.
+    func first() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        defer { done = true }
+        return !done
+    }
+
+    func reset() {
+        lock.lock(); done = false; lock.unlock()
     }
 }

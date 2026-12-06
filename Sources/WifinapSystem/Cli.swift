@@ -6,7 +6,7 @@ import WifinapCore
 
 /// Removes what wifinap switched off and what it installed. Order: unload the service (it ends,
 /// the lock is free), take the lock here, restore through the same action queue as the service
-/// (`decide(.uninstall)`), then remove the LaunchAgent plist and the saved state.
+/// (`decide(.uninstall)`), then remove the LaunchAgent plist, the saved state and the sleep record.
 /// Returns whether a readable saved state was there to restore from. A damaged file restores
 /// nothing, so it counts as none.
 @MainActor @discardableResult
@@ -23,6 +23,7 @@ func performUninstall(directory: URL, agent: LaunchAgent, purge: SettingsStore?,
     await service.waitUntilIdle()
     // Also when the queue gave up on a slow call: the saved state goes either way.
     try store.delete()
+    try FileSleepStore(directory: directory).delete()
     try agent.removePlist()
     purge?.purge()
     withExtendedLifetime(lock) {}
@@ -66,6 +67,15 @@ struct StatusReader: Sendable {
         }
     }
 
+    private func lastSleep() -> SleepStatus {
+        do {
+            guard let record = try FileSleepStore(directory: directory).read()?.last else { return .none }
+            return .recorded(record)
+        } catch {
+            return .unreadable
+        }
+    }
+
     /// The printed tail and the last Wi-Fi switch failure, which can lie before that tail.
     private func log() -> (outcome: LogOutcome, wifiFailure: String?) {
         let result = runner.run("/usr/bin/log", ["show", "--predicate", Commands.logPredicate,
@@ -82,7 +92,8 @@ struct StatusReader: Sendable {
                                       bluetoothAuthorization: bluetoothAuthorization(),
                                       wifiNeedsAdministrator: wifiNeedsAdministrator(),
                                       wifiLastFailure: log.wifiFailure,
-                                      saved: saved(), settings: settings(), now: now())
+                                      saved: saved(), settings: settings(), now: now(),
+                                      lastSleep: lastSleep())
         return Commands.statusText(snapshot, log: log.outcome, timeZone: timeZone)
     }
 }

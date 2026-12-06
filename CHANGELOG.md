@@ -6,6 +6,8 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `wifinap status` shows the last sleep of three hours or more: start, end, length, the number of wakes and how many were unusual, then one `unusual wake:` line for each (at most five). The three usual kinds are the hourly wake from the Always-On Processor (`spu_queue_overflow_ep40`), `Maintenance`, and the wake that closing the lid of a sleeping Mac causes. A full wake (`Notification`) always counts as unusual. A sleep the service did not see completely is marked `incomplete`, and `wakes: 200+` appears past the cap of 200. The service keeps the record in `sleep.json` next to `state.json`; `wifinap uninstall` removes it. The record never delays switching: it is written on its own queue. The log gets one `notice` line per unusual wake (at most three per sleep) and `sleep record dropped: <reason>` when an open sleep cannot be trusted after a restart of the service.
+- A wake with the lid closed that ends no sleep and is none of the known kinds writes the notice `wake with the lid closed did not end the sleep: <type> (<reason>)`, once per sleep. Waking the Mac with an external keyboard or mouse in clamshell mode has not been tried; if the sleep stays open after that, the line shows what macOS reported.
 - Install with Homebrew: `brew install muellerei/tap/wifinap`, then `wifinap install`. The formula builds from the release source.
 - A limit: tools that keep a closed Mac awake without an external display (`pmset disablesleep 1`) lose the network with wifinap; the limits name `wifinap pause` as the way out.
 - `docs/testing.md`: how to see which program switched Wi-Fi (`/usr/bin/log show` on the `airportd` power requests), checked on macOS 15.7.3 only.

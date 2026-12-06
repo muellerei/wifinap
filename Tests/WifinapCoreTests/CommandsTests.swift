@@ -107,9 +107,87 @@ import Testing
 
     func snapshot(running: Bool = true, saved: SavedStatus = .none,
                   settings: Settings = Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true),
-                  version: String = "1.2.3") -> StatusSnapshot {
+                  version: String = "1.2.3", lastSleep: SleepStatus = .none) -> StatusSnapshot {
         StatusSnapshot(version: version, serviceRunning: running, lid: .closed, wifi: .off, bluetooth: .unreadable,
-                       bluetoothMissingReason: nil, saved: saved, settings: settings, now: at)
+                       bluetoothMissingReason: nil, saved: saved, settings: settings, now: at, lastSleep: lastSleep)
+    }
+
+    func sleepLines(_ status: SleepStatus, _ zone: String = "Europe/Berlin") -> [String] {
+        Commands.statusText(snapshot(lastSleep: status), log: .lines([]), timeZone: TimeZone(identifier: zone)!)
+            .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            .filter { $0.hasPrefix("last sleep:") || $0.hasPrefix("unusual wake:") }
+    }
+
+    func utc(_ text: String) -> Date { try! Date.ISO8601FormatStyle().parse(text) }
+
+    func wake(_ time: String, _ reason: String = "AOP.OutboxNotEmpty spu_queue_overflow_ep40", _ type: String = "Notification") -> WakeRecord {
+        WakeRecord(time: utc(time), reason: reason, type: type)
+    }
+
+    let usualWake = WakeRecord(time: Date(timeIntervalSince1970: 1_796_000_000), reason: "AOP.OutboxNotEmpty spu_queue_overflow_ep40", type: "-")
+
+    @Test func lastSleepWithoutAFileOrWithADamagedOne() {
+        #expect(sleepLines(.none) == ["last sleep: none recorded"])
+        #expect(sleepLines(.unreadable) == ["last sleep: unreadable (the file is damaged or from another version)"])
+    }
+
+    @Test func lastSleepWithOneUnusualWake() {
+        let record = SleepRecord(start: utc("2026-12-05T01:21:04Z"), end: utc("2026-12-05T10:07:28Z"),
+                                 wakes: [usualWake, wake("2026-12-05T09:02:59Z", "AOP.OutboxNotEmpty spu_queue_overflow_ep40", "Notification")])
+        #expect(sleepLines(.recorded(record)) == [
+            "last sleep: 2026-12-05T02:21:04+0100 to 2026-12-05T11:07:28+0100 (8 h 46 min), wakes: 2, unusual: 1",
+            "unusual wake: 2026-12-05T10:02:59+0100 Notification (AOP.OutboxNotEmpty spu_queue_overflow_ep40)",
+        ])
+    }
+
+    @Test func lastSleepWithoutUnusualWakesIsOneLine() {
+        let record = SleepRecord(start: utc("2026-12-05T01:00:00Z"), end: utc("2026-12-05T02:00:00Z"), wakes: [usualWake])
+        #expect(sleepLines(.recorded(record)) == ["last sleep: 2026-12-05T02:00:00+0100 to 2026-12-05T03:00:00+0100 (1 h 0 min), wakes: 1, unusual: 0"])
+    }
+
+    @Test func atMostFiveUnusualWakesEarliestFirstThenAMoreLine() {
+        let wakes = (1...8).map { wake("2026-12-05T0\($0):00:00Z", "r\($0)", "Notification") }
+        let lines = sleepLines(.recorded(SleepRecord(start: utc("2026-12-05T00:00:00Z"), end: utc("2026-12-05T09:00:00Z"), wakes: wakes.reversed())))
+        #expect(lines.count == 7)
+        #expect(lines[0].hasSuffix("wakes: 8, unusual: 8"))
+        #expect(lines[1] == "unusual wake: 2026-12-05T02:00:00+0100 Notification (r1)")
+        #expect(lines[5] == "unusual wake: 2026-12-05T06:00:00+0100 Notification (r5)")
+        #expect(lines[6] == "unusual wake: … and 3 more")
+    }
+
+    @Test func exactlyFiveUnusualWakesHaveNoMoreLine() {
+        let wakes = (1...5).map { wake("2026-12-05T0\($0):00:00Z", "r\($0)") }
+        let lines = sleepLines(.recorded(SleepRecord(start: utc("2026-12-05T00:00:00Z"), end: utc("2026-12-05T09:00:00Z"), wakes: wakes)))
+        #expect(lines.count == 6)
+        #expect(!lines.contains { $0.contains("more") })
+    }
+
+    @Test func droppedWakesShowAsTwoHundredPlusAndAGapAsIncomplete() {
+        let record = SleepRecord(start: utc("2026-12-05T00:00:00Z"), end: utc("2026-12-05T01:00:00Z"), gap: true,
+                                 droppedWakes: 40, wakes: Array(repeating: usualWake, count: 200))
+        #expect(sleepLines(.recorded(record)) == [
+            "last sleep: 2026-12-05T01:00:00+0100 to 2026-12-05T02:00:00+0100 (1 h 0 min), wakes: \(SleepTracker.maxWakes)+, unusual: 0, incomplete (the service did not see all of it)"])
+    }
+
+    @Test func durationAcrossTheEndOfSummerTimeIsTheRealElapsedTime() {
+        // 2026-10-25: clocks go back at 03:00 CEST; 00:30 CEST to 08:30 CET is nine hours.
+        let record = SleepRecord(start: utc("2026-10-24T22:30:00Z"), end: utc("2026-10-25T07:30:00Z"))
+        #expect(sleepLines(.recorded(record)) == [
+            "last sleep: 2026-10-25T00:30:00+0200 to 2026-10-25T08:30:00+0100 (9 h 0 min), wakes: 0, unusual: 0"])
+    }
+
+    @Test func durationIsRoundedToWholeMinutes() {
+        let record = SleepRecord(start: utc("2026-12-05T00:00:00Z"), end: utc("2026-12-05T00:59:31Z"))
+        #expect(sleepLines(.recorded(record))[0].contains("(1 h 0 min)"))
+    }
+
+    @Test func sleepLinesSitBetweenPausedAndTheOptions() {
+        let record = SleepRecord(start: utc("2026-12-05T01:00:00Z"), end: utc("2026-12-05T02:00:00Z"))
+        let lines = Commands.statusText(snapshot(lastSleep: .recorded(record)), log: .lines([]), timeZone: .gmt)
+            .split(separator: "\n").map(String.init)
+        let paused = lines.firstIndex { $0.hasPrefix("paused:") }!
+        #expect(lines[paused + 1].hasPrefix("last sleep:"))
+        #expect(lines[paused + 2] == Commands.lines(Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true)).first)
     }
 
     @Test func statusShowsThePauseLine() {
@@ -131,7 +209,7 @@ import Testing
     @Test func linesComeInTheDocumentedOrderThenABlankLineThenTheProtocol() {
         let text = Commands.statusText(snapshot(), log: .lines(["line one", "line two"]))
         #expect(text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) == [
-            "version: 1.2.3", "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none", "paused: no",
+            "version: 1.2.3", "service: running", "lid: closed", "wifi: off", "bluetooth: unreadable", "saved: none", "paused: no", "last sleep: none recorded",
             "exemptClamshell: true", "keepMuted: false", "onlyOnBattery: true", "", "line one", "line two",
         ])
     }

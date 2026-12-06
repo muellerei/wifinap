@@ -24,7 +24,8 @@ public enum Run {
     private static func runForever(directory: URL, lock: RunLock) -> Never {
         let service = RunService(radios: SystemRadios(), audio: CoreAudioOutputs(), store: StateStore(directory: directory),
                                  environment: .system, log: SystemRunLogger())
-        let events = PowerEvents { service.handle($0) }
+        service.loadSleepRecord()
+        let events = PowerEvents(handler: { service.handle($0) }, onRaw: { service.handleRaw($0) })
         service.acknowledgeWillSleep = { events.acknowledgeWillSleep() }
         do {
             try events.start()

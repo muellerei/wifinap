@@ -169,6 +169,59 @@ final class FakeLid: @unchecked Sendable {
     }
 }
 
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _date = Date(timeIntervalSince1970: 1_796_000_000)
+    var date: Date {
+        get { lock.lock(); defer { lock.unlock() }; return _date }
+        set { lock.lock(); _date = newValue; lock.unlock() }
+    }
+}
+
+/// Wake values the test sets; nothing reads the system.
+final class FakeWake: WakeReadingSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _reading: WakeReading?
+    private var _boot: Date? = Date(timeIntervalSince1970: 1_795_000_000)
+    var reading: WakeReading? {
+        get { lock.lock(); defer { lock.unlock() }; return _reading }
+        set { lock.lock(); _reading = newValue; lock.unlock() }
+    }
+    private var _reads = 0
+    var reads: Int { lock.lock(); defer { lock.unlock() }; return _reads }
+    func read() -> WakeReading? { lock.lock(); _reads += 1; lock.unlock(); return reading }
+    var boot: Date? {
+        get { lock.lock(); defer { lock.unlock() }; return _boot }
+        set { lock.lock(); _boot = newValue; lock.unlock() }
+    }
+    func bootTime() -> Date? { boot }
+}
+
+/// Every write waits until `release()`; tells when one has started and how many finished.
+final class BlockingSleepStore: SleepStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private let gate = DispatchSemaphore(value: 0)
+    private var _started = false
+    private var _finished = 0
+    var started: Bool { lock.lock(); defer { lock.unlock() }; return _started }
+    var finished: Int { lock.lock(); defer { lock.unlock() }; return _finished }
+    func release() { gate.signal() }
+    func read() throws -> SleepFile? { nil }
+    func write(_ file: SleepFile) throws {
+        lock.lock(); _started = true; lock.unlock()
+        gate.wait()
+        lock.lock(); _finished += 1; lock.unlock()
+    }
+    func delete() throws {}
+}
+
+/// Every write fails.
+final class FailingSleepStore: SleepStore, @unchecked Sendable {
+    func read() throws -> SleepFile? { nil }
+    func write(_ file: SleepFile) throws { throw SleepStoreError.writeFailed("disk full") }
+    func delete() throws {}
+}
+
 @MainActor
 final class Harness {
     let dir: URL
@@ -176,28 +229,32 @@ final class Harness {
     let audio = FakeAudio()
     let log = RecordingLog()
     let lid = FakeLid()
+    let clock = TestClock()
+    let wake = FakeWake()
     let service: RunService
     var acknowledgements = 0
 
     init(wifi: Bool = true, bluetooth: Bool = true, sleepDeadline: TimeInterval = 2, keepMuted: Bool = false, onlyOnBattery: Bool = false, pause: Pause = .none,
          wifiRetryDelay: TimeInterval = 0.05, takeOverFirstDelay: TimeInterval = 0.4, takeOverInterval: TimeInterval = 0.1,
-         prepare: (URL) throws -> Void = { _ in }) throws {
+         sleepStore: (any SleepStore)? = nil, prepare: (URL) throws -> Void = { _ in }) throws {
         dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("wifinap-run-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try prepare(dir)
         radios = FakeRadios(wifi: wifi, bluetooth: bluetooth)
         let lid = self.lid
+        let clock = self.clock
         let env = RunEnvironment(
             lid: { LidState(closed: lid.closed, causesSleep: true) },
             externalDisplays: { 0 }, audioAvailable: { lid.audioAvailable },
-            now: { Date(timeIntervalSince1970: 1_796_000_000) },
+            now: { clock.date },
             uptime: { ProcessInfo.processInfo.systemUptime },
             settings: { Settings(keepMuted: keepMuted, onlyOnBattery: onlyOnBattery, pause: pause) },
             onMains: { lid.onMains })
         service = RunService(radios: radios, audio: audio, store: StateStore(directory: dir), environment: env, log: log,
                              sleepDeadline: sleepDeadline, wifiRetryDelay: wifiRetryDelay,
-                             takeOverFirstDelay: takeOverFirstDelay, takeOverInterval: takeOverInterval)
+                             takeOverFirstDelay: takeOverFirstDelay, takeOverInterval: takeOverInterval,
+                             wakeSource: wake, sleepStore: sleepStore)
         service.acknowledgeWillSleep = { [weak self] in self?.acknowledgements += 1 }
     }
 
@@ -1002,5 +1059,260 @@ final class Harness {
         await h.service.waitUntilIdle()
         #expect(h.log.contains("event audioDeviceAdded:"))
         #expect(!h.log.lines.contains { $0.contains(uid) })
+    }
+}
+
+@MainActor
+@Suite struct SleepCaptureTests {
+    static let base = 1_796_000_000.0
+    static let ep40 = "AOP.OutboxNotEmpty spu_queue_overflow_ep40"
+
+    static func reading(_ offset: Double, _ reason: String, _ type: String) -> WakeReading {
+        WakeReading(time: Date(timeIntervalSince1970: base + offset), reason: reason, type: type)
+    }
+
+    func fileStore(_ h: Harness) -> FileSleepStore { FileSleepStore(directory: h.dir) }
+
+    func read(_ h: Harness) async throws -> SleepFile {
+        await h.service.waitForSleepWrites()
+        return try #require(try fileStore(h).read())
+    }
+
+    /// A night in miniature: begin, a usual wake, an unusual one, the lid opens.
+    @Test func aNightIsWrittenAndTheOpeningWakeIsLeftOut() async throws {
+        let h = try Harness()
+        h.service.handleRaw(.willSleep)
+        #expect(try await read(h).current?.start == h.clock.date)
+
+        h.lid.closed = true
+        h.wake.reading = Self.reading(100.123, Self.ep40, "-")
+        h.service.handleRaw(.clamshell(closed: true))
+        h.wake.reading = Self.reading(100.123, Self.ep40, "Notification")
+        h.service.handleRaw(.willPowerOn)
+        h.wake.reading = Self.reading(14_400, "MTP.DOCK.CHANNELS.AP0.IRQ", "-")
+        h.service.handleRaw(.clamshell(closed: false))
+        h.lid.closed = false
+        h.clock.date = Date(timeIntervalSince1970: Self.base + 14_401)
+        h.send(.lidOpened)
+        await h.service.waitUntilIdle()
+
+        let file = try await read(h)
+        #expect(file.current == nil)
+        let last = try #require(file.last)
+        #expect(last.wakes.count == 1)
+        #expect(last.wakes[0].type == "Notification")
+        #expect(last.end == h.clock.date)
+        // One line for the unusual wake; the opening wake never got one.
+        #expect(h.log.lines.filter { $0.contains("unusual wake") } == ["N unusual wake: Notification (\(Self.ep40))"])
+    }
+
+    @Test func aPowerOnWithTheLidOpenEndsThePhase() async throws {
+        let h = try Harness()
+        h.service.handleRaw(.willSleep)
+        h.clock.date = Date(timeIntervalSince1970: Self.base + 20_000)
+        h.wake.reading = Self.reading(20_000, "smc.70070000 lid", "UserActivity Assertion")
+        h.service.handleRaw(.hasPoweredOn)
+        let file = try await read(h)
+        #expect(file.current == nil)
+        #expect(file.last?.end == h.clock.date)
+    }
+
+    @Test func unknownKindWithTheLidClosedGetsOneNoticeLine() async throws {
+        let h = try Harness()
+        h.service.handleRaw(.willSleep)
+        h.lid.closed = true
+        h.wake.reading = Self.reading(50, "XHC1", "Other")
+        h.service.handleRaw(.hasPoweredOn)
+        h.wake.reading = Self.reading(60, "XHC1", "Other")
+        h.service.handleRaw(.hasPoweredOn)
+        #expect(h.log.lines.filter { $0.contains("did not end the sleep") } == ["N wake with the lid closed did not end the sleep: Other (XHC1)"])
+    }
+
+    @Test func anUnreadableWakeTimeLogsOneErrorAndMarksTheGap() async throws {
+        let h = try Harness()
+        h.service.handleRaw(.willSleep)
+        h.wake.reading = nil
+        h.service.handleRaw(.clamshell(closed: true))
+        h.service.handleRaw(.willPowerOn)
+        #expect(h.log.lines.filter { $0.hasPrefix("E ") }.count == 1)
+        #expect(try await read(h).current?.gap == true)
+    }
+
+    @Test func recordingIgnoresPauseAndOptions() async throws {
+        let h = try Harness(keepMuted: true, onlyOnBattery: true, pause: .untilResume)
+        h.service.handleRaw(.willSleep)
+        #expect(try await read(h).current != nil)
+    }
+
+    @Test func messagesWithoutAPhaseReadNothingAndWriteNothing() async throws {
+        let h = try Harness()
+        h.wake.reading = Self.reading(10, "x", "Notification")
+        h.service.handleRaw(.clamshell(closed: true))
+        h.service.handleRaw(.hasPoweredOn)
+        await h.service.waitForSleepWrites()
+        #expect(try fileStore(h).read() == nil)
+        #expect(h.log.lines.isEmpty)
+        #expect(h.wake.reads == 0)
+    }
+
+    /// The order is the proof, not the clock: the confirmation is there while the write still waits.
+    @Test func confirmingWillSleepDoesNotWaitForTheSleepFile() async throws {
+        let store = BlockingSleepStore()
+        defer { store.release() }
+        // A long deadline, so only the end of the queue can confirm.
+        let h = try Harness(sleepDeadline: 60, sleepStore: store)
+        h.service.handleRaw(.willSleep)
+        h.send(.willSleep)
+        #expect(await h.wait { h.acknowledgements >= 1 })
+        #expect(await h.wait { store.started })
+        #expect(store.finished == 0)
+        store.release()
+        await h.service.waitForSleepWrites()
+        #expect(store.finished == 1)
+    }
+
+    @Test func aWriteFailureLogsOneErrorPerPhaseAndKeepsGoing() async throws {
+        let h = try Harness(sleepStore: FailingSleepStore())
+        h.service.handleRaw(.willSleep)
+        h.wake.reading = Self.reading(100, "x", "Notification")
+        h.service.handleRaw(.clamshell(closed: true))
+        h.wake.reading = Self.reading(200, "x", "Notification")
+        h.service.handleRaw(.willPowerOn)
+        await h.service.waitForSleepWrites()
+        #expect(h.log.lines.filter { $0.hasPrefix("E ") && $0.contains("sleep record") }.count == 1)
+
+        // The next phase may report once more.
+        h.lid.closed = false
+        h.wake.reading = Self.reading(300, "x", "Notification")
+        h.service.handleRaw(.hasPoweredOn)
+        h.service.handleRaw(.willSleep)
+        await h.service.waitForSleepWrites()
+        #expect(h.log.lines.filter { $0.hasPrefix("E ") && $0.contains("sleep record") }.count == 2)
+    }
+
+    // MARK: Start with a file
+
+    func sleepFile(_ h: Harness) -> URL { fileStore(h).fileURL }
+
+    @Test func constructingTheServiceDoesNotTouchTheSleepFile() throws {
+        let junk = Data("{broken".utf8)
+        let h = try Harness { try junk.write(to: FileSleepStore(directory: $0).fileURL) }
+        #expect(try Data(contentsOf: sleepFile(h)) == junk)
+        #expect(h.log.lines.isEmpty)
+    }
+
+    func openFile(_ phase: SleepRecord, last: SleepRecord? = nil) -> (URL) throws -> Void {
+        { try FileSleepStore(directory: $0).write(SleepFile(current: phase, last: last)) }
+    }
+
+    static let sleepStart = Date(timeIntervalSince1970: base - 1000)
+    static let longLast = SleepRecord(start: Date(timeIntervalSince1970: base - 90000),
+                                      end: Date(timeIntervalSince1970: base - 50000))
+
+    @Test func aRestartOfTheMacDropsThePhaseAndKeepsLast() async throws {
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart), last: Self.longLast))
+        h.lid.closed = true
+        h.wake.boot = Date(timeIntervalSince1970: Self.base - 500)
+        h.service.loadSleepRecord()
+        let file = try await read(h)
+        #expect(file.current == nil)
+        #expect(file.last == Self.longLast)
+        #expect(h.log.lines.filter { $0.contains("sleep record dropped") } == ["N sleep record dropped: the Mac restarted since it began"])
+    }
+
+    @Test func anOpenLidDropsThePhase() async throws {
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart), last: Self.longLast))
+        h.lid.closed = false
+        h.service.loadSleepRecord()
+        let file = try await read(h)
+        #expect(file.current == nil)
+        #expect(file.last == Self.longLast)
+        #expect(h.log.contains("sleep record dropped: the sleep ended while the service was not running"))
+    }
+
+    @Test func aClosedLidWithAnEndingWakeDropsThePhase() async throws {
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart), last: Self.longLast))
+        h.lid.closed = true
+        h.wake.reading = Self.reading(-100, "usb", "UserActivity Assertion")
+        h.service.loadSleepRecord()
+        let file = try await read(h)
+        #expect(file.current == nil)
+        #expect(file.last == Self.longLast)
+        #expect(h.log.contains("sleep record dropped: the sleep ended while the service was not running"))
+    }
+
+    @Test func aClosedLidResumesTheSleepWithAGap() async throws {
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart), last: Self.longLast))
+        h.lid.closed = true
+        h.wake.reading = Self.reading(-900, Self.ep40, "-")
+        h.service.loadSleepRecord()
+        let file = try await read(h)
+        #expect(file.current?.start == Self.sleepStart)
+        #expect(file.current?.gap == true)
+        #expect(file.last == Self.longLast)
+        #expect(!h.log.contains("dropped"))
+        // The loaded phase is the one that continues: its next wake lands in it.
+        h.wake.reading = Self.reading(-500, Self.ep40, "-")
+        h.service.handleRaw(.clamshell(closed: true))
+        let next = try await read(h)
+        #expect(next.current?.wakes.count == 1)
+        #expect(next.current?.gap == true)
+    }
+
+    @Test func aResumedPhaseDoesNotCountItsLastWakeAgain() async throws {
+        let wake = WakeRecord(time: Date(timeIntervalSince1970: Self.base - 600), reason: Self.ep40, type: "-")
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart, wakes: [wake])))
+        h.lid.closed = true
+        h.wake.reading = Self.reading(-600, Self.ep40, "-")
+        h.service.loadSleepRecord()
+        h.service.handleRaw(.canSystemSleep)
+        let file = try await read(h)
+        #expect(file.current?.wakes.count == 1)
+    }
+
+    @Test func anUnreadableWakeTimeStillResumesWithAGap() async throws {
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart)))
+        h.lid.closed = true
+        h.wake.reading = nil
+        h.service.loadSleepRecord()
+        let file = try await read(h)
+        #expect(file.current?.gap == true)
+    }
+
+    @Test func aMissingBootTimeSkipsTheRestartCheck() async throws {
+        let h = try Harness(prepare: openFile(SleepRecord(start: Self.sleepStart)))
+        h.lid.closed = true
+        h.wake.boot = nil
+        h.service.loadSleepRecord()
+        let file = try await read(h)
+        #expect(file.current?.gap == true)
+    }
+
+    @Test(arguments: [#"{not json"#, #"{"version": 9, "current": null, "last": null}"#])
+    func anUnusableFileStartsEmptyAndTheNextPhaseReplacesIt(content: String) async throws {
+        let h = try Harness { try Data(content.utf8).write(to: FileSleepStore(directory: $0).fileURL) }
+        h.service.loadSleepRecord()
+        #expect(h.log.lines.filter { $0.hasPrefix("E ") && $0.contains("sleep record") }.count == 1)
+        #expect(try Data(contentsOf: sleepFile(h)) == Data(content.utf8))
+        h.service.handleRaw(.willSleep)
+        let file = try await read(h)
+        #expect(file.current != nil)
+        #expect(file.last == nil)
+    }
+}
+
+@Suite struct RawPowerMessageTests {
+    @Test func powerCodesMapToTheirMessages() {
+        #expect(PowerEvents.rawMessage(power: 0xe000_0270) == .canSystemSleep)
+        #expect(PowerEvents.rawMessage(power: 0xe000_0280) == .willSleep)
+        #expect(PowerEvents.rawMessage(power: 0xe000_0320) == .willPowerOn)
+        #expect(PowerEvents.rawMessage(power: 0xe000_0300) == .hasPoweredOn)
+        #expect(PowerEvents.rawMessage(power: 0xe000_0310) == nil)
+    }
+
+    @Test func clamshellBitsMapToClosedAndOpen() {
+        #expect(PowerEvents.rawMessage(clamshellType: 0xe003_4100, bits: 0b11) == .clamshell(closed: true))
+        #expect(PowerEvents.rawMessage(clamshellType: 0xe003_4100, bits: 0b10) == .clamshell(closed: false))
+        #expect(PowerEvents.rawMessage(clamshellType: 0xe003_4101, bits: 0b11) == nil)
     }
 }
