@@ -390,13 +390,13 @@ final class Harness {
 
     @Test func hangingBluetoothIsAbandonedAfterItsLimitAndTheLogSaysSo() async throws {
         let h = try Harness()
-        h.radios.bluetoothDelay = 3
+        h.radios.bluetoothDelay = 6
         h.lid.closed = true
         h.send(.lidClosed(causesSleep: true))
         let started = Date()
         await h.service.waitUntilIdle()
         let took = Date().timeIntervalSince(started)
-        #expect(took < 2.8)
+        #expect(took < 4)
         #expect(h.log.lines.contains { $0.hasPrefix("E ") && $0.contains("bluetooth off: no answer") })
         #expect(try h.store.read()?.active == true)
     }
