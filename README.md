@@ -126,7 +126,7 @@ Several tools do part of this. As of December 2026, from reading their code: a m
 | Wakes with the lid closed switch nothing on | – | some | ✓ |
 | No admin rights, no extra packages | – | some | ✓ built from source |
 
-Behind the cells: some tools overwrite the memory at every sleep, one packaged SleepWatcher variant runs as root and switches the network service, which leaves the radio on. Scripts and several apps act only on sleep, so a Mac that stays awake with the lid closed is left alone. Scripts get Bluetooth through [blueutil](https://github.com/toy/blueutil), installed separately; apps and wifinap use a private macOS function, and wifinap leaves Bluetooth alone if macOS removes it.
+Behind the cells: some tools overwrite the memory at every sleep, one packaged SleepWatcher variant runs as root and switches the network service, which leaves the radio on. Scripts and several apps act only on sleep, so a Mac that stays awake with the lid closed is left alone. A script's wake hook does not run in a dark wake, since macOS sends no wake notification there. It does run in a full wake with the lid closed, for example one caused by a notification, and then switches everything on. Scripts get Bluetooth through [blueutil](https://github.com/toy/blueutil), installed separately; apps and wifinap use a private macOS function, and wifinap leaves Bluetooth alone if macOS removes it.
 
 To check these differences on your own Mac, see [Check it yourself](docs/testing.md#check-it-yourself).
 
