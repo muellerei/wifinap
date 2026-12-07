@@ -13,6 +13,8 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     /// Seconds each `set` call blocks before it takes effect.
     var bluetoothDelay: TimeInterval = 0
     var wifiDelay: TimeInterval = 0
+    /// Seconds the very first `set` call blocks before it is recorded (a slow machine starting up).
+    var firstCallDelay: TimeInterval = 0
     /// Attempts a switch-on reports (a cold start needs a second one).
     var bluetoothOnAttempts = 1
     /// Wi-Fi switch-on calls that leave the radio off (the read-back shows `off`) before one takes.
@@ -34,7 +36,15 @@ final class FakeRadios: RadioControl, @unchecked Sendable {
     var calls: [String] { lock.lock(); defer { lock.unlock() }; return _calls }
     var state: (wifi: Bool, bluetooth: Bool) { lock.lock(); defer { lock.unlock() }; return (wifiOn, bluetoothOn) }
 
-    private func record(_ call: String) { lock.lock(); _calls.append(call); lock.unlock() }
+    private var firstCallPending = true
+    private func record(_ call: String) {
+        lock.lock()
+        let slow = firstCallPending && firstCallDelay > 0
+        firstCallPending = false
+        lock.unlock()
+        if slow { Thread.sleep(forTimeInterval: firstCallDelay) }
+        lock.lock(); _calls.append(call); lock.unlock()
+    }
     private func update(_ body: () -> Void) { lock.lock(); body(); lock.unlock() }
 
     /// Uptime of every read, to tell the reads of a poll from the reads of a close.
@@ -103,6 +113,9 @@ final class FakeAudio: AudioControl, @unchecked Sendable {
     private var _restored: [[String]] = []
     var muteDelay: TimeInterval = 0
     var restoreDelay: TimeInterval = 0
+    private var _restoreStarts = 0
+    /// Restores that have begun, also those still inside their delay.
+    var restoreStarts: Int { lock.lock(); defer { lock.unlock() }; return _restoreStarts }
 
     init(devices: [AudioDevice] = []) { _devices = devices }
 
@@ -124,6 +137,7 @@ final class FakeAudio: AudioControl, @unchecked Sendable {
     }
 
     func restore(_ entries: [AudioEntry]) -> Set<String> {
+        lock.lock(); _restoreStarts += 1; lock.unlock()
         if restoreDelay > 0 { Thread.sleep(forTimeInterval: restoreDelay) }
         let present = Set(devices.map(\.uid))
         let done = entries.filter { present.contains($0.uid) }
@@ -222,6 +236,12 @@ final class FailingSleepStore: SleepStore, @unchecked Sendable {
     func delete() throws {}
 }
 
+struct WaitTimeout: Error, CustomStringConvertible {
+    let what: String
+    let seconds: TimeInterval
+    var description: String { "timed out after \(seconds) s waiting for \(what)" }
+}
+
 @MainActor
 final class Harness {
     let dir: URL
@@ -268,6 +288,12 @@ final class Harness {
     func waitForReads(_ count: Int, seconds: TimeInterval = 3) async -> Bool {
         let before = radios.readTimes.count
         return await wait(seconds: seconds) { radios.readTimes.count >= before + count }
+    }
+
+    /// Waits until `condition` holds and fails the test with `what` after `seconds`. Tests that must hit a
+    /// window inside the restore wait for its first sign instead of a fixed time: a slow machine starts later.
+    func waitFor(_ what: String, seconds: TimeInterval = 5, until condition: () -> Bool) async throws {
+        if await !wait(seconds: seconds, until: condition) { throw WaitTimeout(what: what, seconds: seconds) }
     }
 
     /// Waits until `condition` holds; false after `seconds`.
@@ -479,10 +505,19 @@ final class Harness {
     private func cutShortRestore(_ h: Harness) async throws {
         h.radios.bluetoothDelay = 0.5
         h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000)
+        // "bluetooth on" is recorded when the call begins; it then blocks for the delay above.
+        try await h.waitFor("the restore to reach bluetooth on") { h.radios.calls.contains("bluetooth on") }
         h.lid.closed = true
         h.send(.willSleep)
         await h.service.waitUntilIdle()
+    }
+
+    @Test func aRestoreCutShortIsFoundEvenWhenTheRestoreStartsSlowly() async throws {
+        let h = try Harness(wifi: false, bluetooth: false) { try StateStore(directory: $0).write(Self.cutShortState) }
+        h.radios.firstCallDelay = 0.6 // longer than any fixed wait before the sleep
+        try await cutShortRestore(h)
+        #expect(h.radios.calls == ["wifi on", "bluetooth on", "wifi off", "bluetooth off"])
+        #expect(h.log.contains("restore cut short"))
     }
 
     @Test func aRestoreCutShortAfterTheSoundIsRestoredKeepsTheSoundRestorableForTheNextOpen() async throws {
@@ -496,7 +531,7 @@ final class Harness {
         // short right after it, before the radios are finished.
         h.audio.restoreDelay = 0.5
         h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000)
+        try await h.waitFor("the sound restore to begin") { h.audio.restoreStarts > 0 }
         h.lid.closed = true
         h.send(.willSleep)
         await h.service.waitUntilIdle()
@@ -524,7 +559,7 @@ final class Harness {
         h.audio.devices = [AudioDevice(uid: "speaker", muted: true, volume: 0.25)]
         h.audio.restoreDelay = 0.5
         h.service.start()
-        try await Task.sleep(nanoseconds: 250_000_000)
+        try await h.waitFor("the sound restore to begin") { h.audio.restoreStarts > 0 }
         h.lid.closed = true
         h.send(.willSleep)
         await h.service.waitUntilIdle()
@@ -827,7 +862,8 @@ final class Harness {
         let h = try Harness(wifi: false, bluetooth: false, wifiRetryDelay: 0.5) { try StateStore(directory: $0).write(state) }
         h.radios.wifiOnFailures = 1
         h.service.start()
-        try await Task.sleep(nanoseconds: 200_000_000) // first attempt done, waiting to retry
+        // first attempt done, waiting to retry
+        try await h.waitFor("the first Wi-Fi attempt") { h.radios.calls == ["wifi on"] }
         h.lid.closed = true
         h.send(.willSleep)
         await h.service.waitUntilIdle()
