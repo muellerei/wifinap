@@ -4,7 +4,7 @@ All notable changes to wifinap are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.1.0-beta.2] - YYYY-MM-DD
+## [0.1.0-beta.2] - 2026-12-07
 
 ### Added
 
