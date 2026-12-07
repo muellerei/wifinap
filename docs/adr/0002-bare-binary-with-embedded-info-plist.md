@@ -1,5 +1,7 @@
 # 0002: A bare program with a LaunchAgent, and an embedded Info.plist
 
+The identifier named below, `net.muellerei.wifinap`, was replaced in 0.1.0-beta.2; see [ADR 0005](0005-identifier-on-a-domain-the-project-holds.md). The rest of this text stands as it was.
+
 ## Context
 
 wifinap needs no window and no menu bar icon. It has to start at login, stay running, and be able to switch Bluetooth. The open question was whether a background program that is not an app bundle may do that.

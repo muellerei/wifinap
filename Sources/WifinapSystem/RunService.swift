@@ -28,7 +28,7 @@ final class RunService {
     /// The sleep record. Fed by raw power messages, read and updated on the main actor only.
     private var tracker = SleepTracker()
     /// File writes of the sleep record, one after another, off the main actor. Nobody waits for them.
-    private let sleepQueue = DispatchQueue(label: "net.muellerei.wifinap.sleep-record")
+    private let sleepQueue = DispatchQueue(label: "\(bundleIdentifier).sleep-record")
     private let sleepWriteErrors = OncePerPhase()
 
     /// Confirms a pending `WillSleep` (set by the code that owns `PowerEvents`).

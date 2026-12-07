@@ -79,12 +79,14 @@ swift build -c release
 
 `events`, `bluetooth check`, `bluetooth auth` and the `read` and `list` forms only look. `on`, `off`, `mute` and `restore` switch your radios and sound for real. `events` is the quickest way to see what a lid close sends on your Mac: it prints each notification with the time since the start, the lid state, and whether the Mac is awake.
 
+Before you go back to a version older than 0.1.0-beta.2 (for example to compare builds), run `wifinap uninstall` with the newer program first. The older program installs the LaunchAgent of the previous identifier, its service waits for the lock the newer service holds, and its `status` shows no log lines because they are written under another subsystem.
+
 ## Check it yourself
 
 These three runs check the differences listed in [How it differs](../README.md#how-it-differs) on your own Mac. They need the service installed (`make install`) and running; `wifinap status` should say `service: running`. To read the log of a run:
 
 ```bash
-/usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 10m
+/usr/bin/log show --predicate 'subsystem == "io.github.muellerei.wifinap"' --last 10m
 ```
 
 ### Who switched Wi-Fi

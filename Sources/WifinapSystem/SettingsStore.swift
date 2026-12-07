@@ -3,7 +3,7 @@ import WifinapCore
 
 /// The options in `UserDefaults`. The caller passes the instance: the program uses
 /// `UserDefaults.standard` (the domain is then the bundle ID of the embedded Info.plist,
-/// so `defaults read net.muellerei.wifinap` works); tests use their own suite. Never
+/// so `defaults read <bundle ID>` works); tests use their own suite. Never
 /// `UserDefaults(suiteName:)` with the bundle ID itself.
 /// `UserDefaults` is documented as thread-safe, so the unchecked conformance holds.
 public struct SettingsStore: @unchecked Sendable {
@@ -28,7 +28,11 @@ public struct SettingsStore: @unchecked Sendable {
         defaults.set(value, forKey: key.rawValue)
     }
 
-    private static let pauseKey = "pausedUntil"
+    static let pauseKey = "pausedUntil"
+
+    /// Every key the program stores: the options and the pause. `purge()` and the move
+    /// from the legacy domain both walk this one list.
+    static let keys: [String] = SettingKey.allCases.map(\.rawValue) + [pauseKey]
 
     public func writePause(_ pause: Pause) {
         switch pause {
@@ -40,7 +44,6 @@ public struct SettingsStore: @unchecked Sendable {
 
     /// Removes the stored options (`uninstall --purge`).
     public func purge() {
-        for key in SettingKey.allCases { defaults.removeObject(forKey: key.rawValue) }
-        defaults.removeObject(forKey: Self.pauseKey)
+        for key in Self.keys { defaults.removeObject(forKey: key) }
     }
 }

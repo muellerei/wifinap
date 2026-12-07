@@ -133,6 +133,12 @@ public enum Commands {
         return Array(lines.suffix(count))
     }
 
+    /// The line that says an install of the earlier identifier is still there. Shown in `status`
+    /// and `config`, and given as the reason when `config <key> <value>`, `pause` and `resume` refuse.
+    public static var legacyInstallLine: String {
+        "old install: \(legacyBundleIdentifier) LaunchAgent still present, run wifinap install"
+    }
+
     /// Text for `wifinap status`: one `key: value` line per item (`last sleep` has a space in
     /// its key, `unusual wake` can repeat), an empty line, then the protocol lines (or the hint
     /// when the log cannot be read).
@@ -140,6 +146,9 @@ public enum Commands {
         var out = [
             "version: \(status.version)",
             "service: \(status.serviceRunning ? "running" : "not running")",
+        ]
+        if status.legacyAgentPresent { out.append(legacyInstallLine) }
+        out += [
             "lid: \(status.lid.rawValue)",
             "wifi: \(word(status.wifi))\(wifiNote(status))",
             bluetoothLine(status),
@@ -304,13 +313,15 @@ public struct StatusSnapshot: Sendable, Equatable {
     /// For judging whether a pause is still on.
     public var now: Date
     public var lastSleep: SleepStatus
+    /// The LaunchAgent plist of the earlier identifier is still there.
+    public var legacyAgentPresent: Bool
 
     public init(version: String = "unknown", serviceRunning: Bool, lid: LidReading, wifi: RadioReading, bluetooth: RadioReading,
                 bluetoothMissingReason: BluetoothMissingReason?,
                 bluetoothAuthorization: BluetoothAuthorization = .allowedAlways,
                 wifiNeedsAdministrator: Bool = false, wifiLastFailure: String? = nil,
                 saved: SavedStatus, settings: Settings, now: Date = Date(),
-                lastSleep: SleepStatus = .none) {
+                lastSleep: SleepStatus = .none, legacyAgentPresent: Bool = false) {
         self.version = version
         self.serviceRunning = serviceRunning
         self.lid = lid
@@ -324,6 +335,7 @@ public struct StatusSnapshot: Sendable, Equatable {
         self.settings = settings
         self.now = now
         self.lastSleep = lastSleep
+        self.legacyAgentPresent = legacyAgentPresent
     }
 }
 

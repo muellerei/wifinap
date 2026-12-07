@@ -31,17 +31,7 @@ case .config:
         printError(error.message)
         exit(error.exitCode)
     case .success(let config):
-        let store = SettingsStore(defaults: .standard)
-        switch config {
-        case .showAll:
-            print(Commands.lines(store.read()).joined(separator: "\n"))
-        case .show(let key):
-            print(Commands.lines(store.read(), keys: [key]).joined(separator: "\n"))
-        case .set(let key, let value):
-            store.write(key, value)
-            print(Commands.lines(store.read(), keys: [key]).joined(separator: "\n"))
-        }
-        exit(0)
+        exit(Cli.config(config))
     }
 case .pause:
     switch Commands.parsePause(Array(arguments.dropFirst()), now: Date()) {

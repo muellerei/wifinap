@@ -10,9 +10,18 @@ public enum Run {
         let directory = Paths.supportDirectory()
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let lock = try RunLock.acquire(path: Paths.lockFile(in: directory).path) {
-                print("waiting for running instance")
-            }
+            let lock = try prepareRun(acquireLock: {
+                try RunLock.acquire(path: Paths.lockFile(in: directory).path) {
+                    print("waiting for running instance")
+                }
+            }, migrate: {
+                // The real domains are named here and nowhere else, so no test can reach them.
+                if let legacy = UserDefaults(suiteName: legacyBundleIdentifier) {
+                    migrateSettings(from: legacy, to: .standard) {
+                        UserDefaults.standard.removePersistentDomain(forName: legacyBundleIdentifier)
+                    }
+                }
+            })
             runForever(directory: directory, lock: lock)
         } catch {
             FileHandle.standardError.write(Data("wifinap run: \(error)\n".utf8))

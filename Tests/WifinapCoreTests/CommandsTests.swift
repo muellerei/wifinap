@@ -112,6 +112,24 @@ import Testing
                        bluetoothMissingReason: nil, saved: saved, settings: settings, now: at, lastSleep: lastSleep)
     }
 
+    func statusLines(legacy: Bool) -> [String] {
+        let status = StatusSnapshot(serviceRunning: true, lid: .closed, wifi: .off, bluetooth: .unreadable,
+                                    bluetoothMissingReason: nil, saved: .none,
+                                    settings: Settings(exemptClamshell: true, keepMuted: false, onlyOnBattery: true),
+                                    now: at, legacyAgentPresent: legacy)
+        return Commands.statusText(status, log: .lines([])).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    }
+
+    @Test func oldInstallLineSitsRightAfterServiceExactlyWhenTheFlagIsSet() {
+        let line = "old install: \(legacyBundleIdentifier) LaunchAgent still present, run wifinap install"
+        let with = statusLines(legacy: true)
+        let service = with.firstIndex { $0.hasPrefix("service:") }!
+        #expect(with[service + 1] == line)
+        #expect(with.filter { $0.hasPrefix("old install:") }.count == 1)
+        #expect(!statusLines(legacy: false).contains { $0.hasPrefix("old install:") })
+        #expect(Commands.legacyInstallLine == line)
+    }
+
     func sleepLines(_ status: SleepStatus, _ zone: String = "Europe/Berlin") -> [String] {
         Commands.statusText(snapshot(lastSleep: status), log: .lines([]), timeZone: TimeZone(identifier: zone)!)
             .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -268,10 +286,10 @@ import Testing
     @Test func lastWifiFailureComesFromTheNewestSetPowerLine() {
         let output = """
         Timestamp               Ty Process[PID:TID]
-        2026-12-03 01:00:00.000 Ef wifinap[1:2] [net.muellerei.wifinap:run] wifi off failed: read back on, setPower failed: NSPOSIXErrorDomain 1
-        2026-12-03 02:00:00.000 Df wifinap[1:2] [net.muellerei.wifinap:run] wifi off: read back off
-        2026-12-03 03:00:00.000 Ef wifinap[1:2] [net.muellerei.wifinap:run] wifi on failed: read back off, setPower failed: com.apple.wifi.apple80211API.error -3930
-        2026-12-03 03:00:01.000 Ef wifinap[1:2] [net.muellerei.wifinap:run] bluetooth off failed: read back on, setPower failed: X 9
+        2026-12-03 01:00:00.000 Ef wifinap[1:2] [io.github.muellerei.wifinap:run] wifi off failed: read back on, setPower failed: NSPOSIXErrorDomain 1
+        2026-12-03 02:00:00.000 Df wifinap[1:2] [io.github.muellerei.wifinap:run] wifi off: read back off
+        2026-12-03 03:00:00.000 Ef wifinap[1:2] [io.github.muellerei.wifinap:run] wifi on failed: read back off, setPower failed: com.apple.wifi.apple80211API.error -3930
+        2026-12-03 03:00:01.000 Ef wifinap[1:2] [io.github.muellerei.wifinap:run] bluetooth off failed: read back on, setPower failed: X 9
         """
         #expect(Commands.lastWifiFailure(output) == "com.apple.wifi.apple80211API.error -3930")
     }
@@ -324,7 +342,7 @@ import Testing
     @Test func unreadableProtocolGivesTheHintInsteadOfLines() {
         let text = Commands.statusText(snapshot(), log: .unavailable)
         #expect(text.contains("\n\nprotocol lines unavailable"))
-        #expect(text.contains("sudo /usr/bin/log show --predicate 'subsystem == \"net.muellerei.wifinap\"' --last 24h"))
+        #expect(text.contains("sudo /usr/bin/log show --predicate 'subsystem == \"io.github.muellerei.wifinap\"' --last 24h"))
     }
 
     @Test func emptyProtocolSaysSo() {

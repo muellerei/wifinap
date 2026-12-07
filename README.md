@@ -43,7 +43,7 @@ brew install muellerei/tap/wifinap
 wifinap install
 ```
 
-Homebrew builds it from source too, which took about a minute on the test Mac. `wifinap install` writes the LaunchAgent with the Homebrew path (`/opt/homebrew/bin/wifinap`), which stays valid across `brew upgrade`. After an upgrade, run `wifinap install` again so the service restarts with the new program.
+Homebrew builds it from source too, which took about a minute on the test Mac. `wifinap install` writes the LaunchAgent with the Homebrew path (`/opt/homebrew/bin/wifinap`), which stays valid across `brew upgrade`. After an upgrade, run `wifinap install` again so the service restarts with the new program. When you upgrade from `0.1.0-beta.1`, that step also moves the service to the new identifier: it removes the old LaunchAgent, and the service takes over your options at its next start.
 
 Without Homebrew:
 
@@ -55,7 +55,7 @@ make install
 
 It is built from source because there is no notarized binary: the build signs the program ad hoc, and macOS knows an ad hoc program by its code hash, which is what the Bluetooth permission hangs on ([Limits](#limits), [ADR 0002](docs/adr/0002-bare-binary-with-embedded-info-plist.md)).
 
-`make install` copies the release binary into the `bin` folder under `PREFIX` (`~/.local` unless you set it) and runs `wifinap install`. That writes `~/Library/LaunchAgents/net.muellerei.wifinap.plist` and loads it, so the service starts at every login and launchd restarts it if it stops. macOS may mention a new background item once; that is the LaunchAgent. To use `wifinap` by name, put that `bin` folder on your `PATH`; the service itself does not need it. Running `make install` again updates the program.
+`make install` copies the release binary into the `bin` folder under `PREFIX` (`~/.local` unless you set it) and runs `wifinap install`. That writes `~/Library/LaunchAgents/io.github.muellerei.wifinap.plist` and loads it, so the service starts at every login and launchd restarts it if it stops. macOS may mention a new background item once; that is the LaunchAgent. To use `wifinap` by name, put that `bin` folder on your `PATH`; the service itself does not need it. Running `make install` again updates the program.
 
 ### Check that it runs
 
@@ -67,7 +67,7 @@ wifinap status
 
 ```text
 $ wifinap status
-version: 0.1.0-beta.1
+version: 0.1.0-beta.2
 service: running
 lid: open
 wifi: on
@@ -83,12 +83,12 @@ onlyOnBattery: false
 <summary>The log lines</summary>
 
 ```text
-2026-12-03 12:39:49.705 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] audio muted: 2 device(s)
-2026-12-03 12:39:49.891 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] wifi off: read back off
-2026-12-03 12:39:50.619 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] bluetooth off: read back off
-2026-12-03 12:41:54.782 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] wifi on: read back on
-2026-12-03 12:41:55.215 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] bluetooth on: read back on
-2026-12-03 12:41:55.220 Df wifinap[50734:21398c] [net.muellerei.wifinap:run] audio restored: 1 of 1 device(s)
+2026-12-07 12:34:17.439 Df wifinap[35491:3314f2] [io.github.muellerei.wifinap:run] audio muted: 1 device(s)
+2026-12-07 12:34:17.622 Df wifinap[35491:3314f2] [io.github.muellerei.wifinap:run] wifi off: read back off
+2026-12-07 12:34:17.682 Df wifinap[35491:3314f2] [io.github.muellerei.wifinap:run] bluetooth off: read back off
+2026-12-07 12:38:05.433 Df wifinap[35491:3314f2] [io.github.muellerei.wifinap:run] wifi on: read back on
+2026-12-07 12:38:05.861 Df wifinap[35491:3314f2] [io.github.muellerei.wifinap:run] bluetooth on: read back on
+2026-12-07 12:38:05.866 Df wifinap[35491:3314f2] [io.github.muellerei.wifinap:run] audio restored: 1 of 1 device(s)
 ```
 
 </details>
@@ -174,7 +174,7 @@ wifinap config keepMuted            # show one
 wifinap config keepMuted true       # set one
 ```
 
-Values are `true` or `false`. A change takes effect at the next lid event; the service does not need a restart. The options live in the defaults domain `net.muellerei.wifinap`, so `defaults read net.muellerei.wifinap` shows them once one has been set.
+Values are `true` or `false`. A change takes effect at the next lid event; the service does not need a restart. While the LaunchAgent of the old identifier is still installed (after `brew upgrade`, before `wifinap install`), `config <key> <value>`, `pause` and `resume` change nothing and exit with 1; `config` prints the values and a notice on stderr. The options live in the defaults domain `io.github.muellerei.wifinap`, so `defaults read io.github.muellerei.wifinap` shows them once one has been set.
 
 | Option | Default | Effect |
 |---|---|---|
@@ -191,9 +191,9 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 | Command | What it does |
 |---|---|
 | `wifinap install` | Writes the LaunchAgent and loads it. `make install` runs it. |
-| `wifinap uninstall [--purge]` | Stops the service and restores what is remembered, then removes the LaunchAgent, the remembered state and the sleep record. `--purge` also removes the options and a pause. |
+| `wifinap uninstall [--purge]` | Stops the service and restores what is remembered, then removes the LaunchAgent (also the one of 0.1.0-beta.1, if still there), the remembered state and the sleep record. `--purge` also removes the options and a pause. |
 | `wifinap status` | Shows version, service, radios, saved state, the last long sleep and the recent log. |
-| `wifinap --version` | Prints the version of the program, for example `wifinap 0.1.0-beta.1`. |
+| `wifinap --version` | Prints the version of the program, for example `wifinap 0.1.0-beta.2`. |
 | `wifinap config [<option> [true\|false]]` | Shows all options, shows one, or sets one. |
 | `wifinap pause [30m\|2h\|1d]` | Leaves the radios alone for a while, or until `resume`. |
 | `wifinap resume` | Ends a pause. |
@@ -206,7 +206,7 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 `wifinap status` prints one `key: value` line per item (the key `last sleep` has a space in it, and `unusual wake` can appear several times), then the last ten log lines of the past 24 hours, and exits with 0 even when the service is not running. What each line can say, including `bluetooth: missing`, `not authorized` and the notes on `wifi`, is in [docs/status.md](docs/status.md). The log lines are also available by hand:
 
 ```bash
-/usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
+/usr/bin/log show --predicate 'subsystem == "io.github.muellerei.wifinap"' --last 1h
 ```
 
 ## Uninstall
@@ -215,14 +215,14 @@ Values are `true` or `false`. A change takes effect at the next lid event; the s
 wifinap uninstall
 ```
 
-It restores what is remembered and removes the LaunchAgent, the remembered state and the sleep record. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone. With Homebrew, run `wifinap uninstall` first and `brew uninstall wifinap` after it.
+It restores what is remembered and removes the LaunchAgent (also the one of 0.1.0-beta.1, if still there), the remembered state and the sleep record. `--purge` also removes the options and a pause. The program file stays in the `bin` folder under `PREFIX`; delete it there if you want it gone. With Homebrew, run `wifinap uninstall` first and `brew uninstall wifinap` after it.
 
 ## What it can reach
 
 - **Network:** nothing. The program has no network code and opens no connection.
 - **Rights:** it runs as you, in your login session, and needs no administrator rights.
-- **Files:** the saved state, the sleep record (`sleep.json`: start, end and the time, reason and type of each wake of the last sleep of three hours or more) and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `net.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. For a Bluetooth output that device ID is the hardware address of the device, and the file stays on your Mac. It holds no network names and no list of paired devices. A sound entry is done once its sound is put back; one that is not put back within ten minutes of the restore expires and stays in the file until the next lid close replaces it.
-- **Log:** the system log, subsystem `net.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
+- **Files:** the saved state, the sleep record (`sleep.json`: start, end and the time, reason and type of each wake of the last sleep of three hours or more) and a lock file in `~/Library/Application Support/wifinap`, the LaunchAgent plist in `~/Library/LaunchAgents`, and the options and the pause (`pausedUntil`) in the defaults domain `io.github.muellerei.wifinap`. The saved state holds, per radio, whether it was on, and per physical sound output its device ID, mute state and volume. For a Bluetooth output that device ID is the hardware address of the device, and the file stays on your Mac. It holds no network names and no list of paired devices. A sound entry is done once its sound is put back; one that is not put back within ten minutes of the restore expires and stays in the file until the next lid close replaces it.
+- **Log:** the system log, subsystem `io.github.muellerei.wifinap`: events, what was switched and the read-back result, error codes.
 - **Programs it starts:** `/bin/launchctl` on install and uninstall, `/usr/bin/log` for `wifinap status`.
 - **Bluetooth:** there is no public call to switch the Bluetooth controller. wifinap looks up a private function that IOBluetooth exports and calls it. If a macOS update removes it, wifinap leaves Bluetooth alone and says so. It also reads the Bluetooth permission macOS holds for it (`CBManager.authorization`, a class property: no window, no Bluetooth scan). It reads the power source at every event (for `onlyOnBattery`), and every 10 seconds in clamshell mode it reads the state of the radios. For the sleep record it reads the time and reason of the last wake (`kern.waketime`, `kern.wakereason`), the wake type macOS reports, and the boot time (`kern.boottime`); all of these are read-only. See [Limits](#limits) and [ADR 0003](docs/adr/0003-private-bluetooth-call-via-dlsym.md).
 

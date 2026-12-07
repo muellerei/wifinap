@@ -14,7 +14,8 @@ import WifinapCore
     }
 
     @Test func launchAgentLabelDerivesFromIt() {
-        #expect(LaunchAgent.label == bundleIdentifier)
+        let agent = LaunchAgent(home: URL(fileURLWithPath: "/nonexistent"), uid: 501, runner: SystemProcessRunner())
+        #expect(agent.label == bundleIdentifier)
     }
 }
 @Suite struct LogTruncationTests {

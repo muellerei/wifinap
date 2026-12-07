@@ -6,8 +6,9 @@
 
 | Line | Values |
 |---|---|
-| `version` | the version of the `wifinap` program you ran, for example `0.1.0-beta.1`, or `unknown` when that program carries no embedded `Info.plist`. `wifinap --version` prints the same value. It is the program you called, not necessarily the running service: after `brew upgrade` the service keeps running the old program until you run `wifinap install` again |
+| `version` | the version of the `wifinap` program you ran, for example `0.1.0-beta.2`, or `unknown` when that program carries no embedded `Info.plist`. `wifinap --version` prints the same value. It is the program you called, not necessarily the running service: after `brew upgrade` the service keeps running the old program until you run `wifinap install` again |
 | `service` | `running` (a service holds the lock, also one started by hand with `wifinap run`) or `not running` |
+| `old install` | appears only while the LaunchAgent plist of the identifier of 0.1.0-beta.1 is still in `~/Library/LaunchAgents`, as `old install: <identifier> LaunchAgent still present, run wifinap install`. Run `wifinap install` to move over; the line then disappears. Until then `config <key> <value>`, `pause` and `resume` change nothing and exit with 1, and `status` and `config` show the values the running old service uses |
 | `lid` | `open`, `closed` or `unknown` |
 | `wifi`, `bluetooth` | `on`, `off`, `missing` (no module, or no control function) or `unreadable`; see the notes below for what can follow in brackets |
 | `saved` | `none`; `active since <time>, open audio entries: <n>` while the lid is closed; `inactive since <time>, …` after a restore while sound entries are still waiting (entries that expire after ten minutes stay until the next lid close); `unreadable (…)` for a damaged file or one from another version |
@@ -71,8 +72,8 @@ All times in `status` are in your local time with the offset, for example `2026-
 
 If the log of the past 24 hours holds no line of wifinap, the log part reads `(no protocol lines in the last 24 hours)`.
 
-The log lines come from `/usr/bin/log show` for the subsystem `net.muellerei.wifinap`. If your account is not allowed to read them, `status` shows everything else and prints the command to run with `sudo`. The same lines are available by hand:
+The log lines come from `/usr/bin/log show` for the subsystem `io.github.muellerei.wifinap`. If your account is not allowed to read them, `status` shows everything else and prints the command to run with `sudo`. The same lines are available by hand:
 
 ```bash
-/usr/bin/log show --predicate 'subsystem == "net.muellerei.wifinap"' --last 1h
+/usr/bin/log show --predicate 'subsystem == "io.github.muellerei.wifinap"' --last 1h
 ```

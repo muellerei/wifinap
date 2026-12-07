@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>net.muellerei.wifinap</string>
+  <string>io.github.muellerei.wifinap</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0-beta.1</string>
+  <string>0.1.0-beta.2</string>
   <key>CFBundleName</key>
   <string>wifinap</string>
   <key>NSBluetoothAlwaysUsageDescription</key>

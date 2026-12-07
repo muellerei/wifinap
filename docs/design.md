@@ -39,7 +39,7 @@ For every event, `RunService` reads the current situation from the system, asks 
 | `WillSleep` (`0xe0000280`) | `IORegisterForSystemPower` | Sets awake to false and stops the hand-switch check. Lid closed per the registry and no active saved state: close, also with `exemptClamshell` (the Mac sleeps anyway, and this catches a missed lid message). With `onlyOnBattery` on mains power, or during a pause, nothing: so after the adapter is pulled with the lid closed, this is where the close happens. Lid open: nothing. The system is told it may sleep as soon as the queue is empty, and after 2 s at the latest. |
 | lid opened | Same notification, bit 0 clear | Restore if awake is true, or if audio is available (full capabilities mean the Mac never went to sleep). Otherwise nothing: in a real wake the message comes before the Mac is up (reduced capabilities, no audio), and `HasPoweredOn` follows. |
 | `HasPoweredOn` (`0xe0000300`) | `IORegisterForSystemPower` | Sets awake to true. Lid open per the registry: restore. Lid closed (dark wake, or a full wake by notification): nothing. Not acknowledged; no acknowledgement is needed. |
-| started | `wifinap run` begins | Takes the single-instance lock, reads Bluetooth once to get past its cold start (and reads and logs the Bluetooth permission), then reads both radios (whatever the lid state) and: lid closed gives the same check as for a lid close (so `onlyOnBattery` and a pause apply), using `causesSleep` from the registry; lid open gives restore. |
+| started | `wifinap run` begins | Takes the single-instance lock, then copies the options and the pause from the defaults domain of the identifier of 0.1.0-beta.1 where the current domain has none and deletes that domain (only after the lock, so no service of the old version still reads it; see [ADR 0005](adr/0005-identifier-on-a-domain-the-project-holds.md)). Reads Bluetooth once to get past its cold start (and reads and logs the Bluetooth permission), then reads both radios (whatever the lid state) and: lid closed gives the same check as for a lid close (so `onlyOnBattery` and a pause apply), using `causesSleep` from the registry; lid open gives restore. |
 | sound output added | CoreAudio device list | Only without an active saved state. The device has an open sound entry: put its sound back, and delete the state if nothing is left open. |
 | uninstall | `wifinap uninstall` | Restores everything remembered, regardless of the lid and of a pause, and deletes the state. Switches nothing off. |
 | hand-switch check | A timer inside the service, see [Hand switching](#hand-switching) | Reads both radios and may mark one as taken over. No other event. |
@@ -157,7 +157,7 @@ Why a file and not the system log: `status` would have to read the log, which an
 
 ## Options
 
-Kept in the defaults domain `net.muellerei.wifinap` (the bundle identifier of the embedded `Info.plist`), unset keys read as `false`, read anew at every event. `wifinap config` sets only the true/false keys; the pause has its own commands.
+Kept in the defaults domain `io.github.muellerei.wifinap` (the bundle identifier of the embedded `Info.plist`), unset keys read as `false`, read anew at every event. `wifinap config` sets only the true/false keys; the pause has its own commands. While the LaunchAgent plist of the identifier of 0.1.0-beta.1 is still installed, the service of that version may still run and read its own domain, so `config <key> <value>`, `pause` and `resume` write nothing and exit with 1, and `status` and `config` print a notice to run `wifinap install`. `wifinap install` unloads and removes that plist; `wifinap uninstall` unloads both labels before it takes the lock.
 
 | Key | Effect in `decide` |
 |---|---|
@@ -169,7 +169,7 @@ The pause is the date `pausedUntil` in the same domain, compared with the clock 
 
 ## Log
 
-The service writes with `os.Logger` under the subsystem `net.muellerei.wifinap`. State changes are `notice`, failures are `error`, because the system does not keep lower levels. Values, times and error codes are public in the log. A line is cut at 256 bytes, the system's limit for dynamic content. `wifinap status` reads the last 24 hours with `/usr/bin/log show`; it also looks there for the last Wi-Fi switch attempt, and shows its error when that attempt failed; the attempt can lie before the printed tail. Times in `status` are local time with the offset.
+The service writes with `os.Logger` under the subsystem `io.github.muellerei.wifinap`. State changes are `notice`, failures are `error`, because the system does not keep lower levels. Values, times and error codes are public in the log. A line is cut at 256 bytes, the system's limit for dynamic content. `wifinap status` reads the last 24 hours with `/usr/bin/log show`; it also looks there for the last Wi-Fi switch attempt, and shows its error when that attempt failed; the attempt can lie before the printed tail. Times in `status` are local time with the offset.
 
 Lines worth knowing when reading the log:
 
